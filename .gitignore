@@ -1,0 +1,79 @@
+# Local / private materials
+private/
+.idea/
+.vscode/
+*.code-workspace
+*.plan.md
+code_artifact*.md
+*_artifact*.md
+
+# OS junk
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+env/
+
+# Node / frontend
+node_modules/
+frontend-client/dist/
+frontend-client/.vite/
+*.log
+npm-debug.log*
+
+# Datasets & large binary artifacts
+data/raw/
+data/processed/
+data/external/
+*.npz
+
+# Model weights (see README for local placement)
+models/*.onnx
+models/*.pt
+models/*.pth
+ai-dsp-service/models/*.onnx
+ai-dsp-service/models/*.pt
+ai-dsp-service/models/*.pth
+!ai-dsp-service/models/.gitkeep
+!models/.gitkeep
+
+# Generated report JSON
+reports/*_metrics.json
+reports/chapter3_metrics.md
+reports/baseline_test_with_new_model.json
+reports/legacy_test_with_v2_model.json
+reports/*_with_*_model.json
+
+# Docker / local runtime leftovers
+docker-data/
+*.pid
+
+# Java / Maven
+core-service/target/
+**/target/
+*.class
+
+# Load-test exports
+load-tests/results/
