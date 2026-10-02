@@ -36,6 +36,14 @@ ADC_MAX: Final[float] = 2047.0
 MV_MAX: Final[float] = 5.0
 FLAT_STD_EPS: Final[float] = 1e-6
 
+NOISE_DILATE_SAMPLES: Final[int] = 50  # ±0.5 s coverage per Noise marker
+AFIB_DILATE_SAMPLES: Final[int] = 25  # ±0.25 s coverage per sparse AFib beat
+NOISE_FRAC_MIN: Final[float] = 0.10  # >=10% dilated Noise coverage -> Noise
+AFIB_FRAC_MIN: Final[float] = 0.05  # >=5% dilated AFib coverage -> AFib
+
+AMBIGUOUS_NOISE_FRAC: Final[float] = 0.10
+AMBIGUOUS_AFIB_FRAC: Final[float] = 0.20
+
 LABEL_NORMAL: Final[int] = 0
 LABEL_AFIB: Final[int] = 1
 LABEL_NOISE: Final[int] = 2
@@ -349,10 +357,40 @@ def is_invalid_amplitude(window: np.ndarray) -> bool:
         return peak > ADC_MAX
     return peak > MV_MAX
 
-def label_window(sample_labels: np.ndarray) -> int:
-    if np.any(sample_labels == LABEL_NOISE):
+def _dilated_coverage(mask: np.ndarray, dilate: int) -> float:
+    if mask.size == 0:
+        return 0.0
+    raw = float(np.mean(mask))
+    if raw <= 0.0:
+        return 0.0
+    if dilate <= 0 or raw >= 0.3:
+        return raw
+
+    idx = np.flatnonzero(mask)
+    covered = np.zeros(mask.shape[0], dtype=bool)
+    width = 2 * dilate + 1
+
+    impulse = mask.astype(np.float32)
+    kernel = np.ones(width, dtype=np.float32)
+    covered = np.convolve(impulse, kernel, mode="same") > 0
+    return float(np.mean(covered))
+
+def label_window(sample_labels: np.ndarray) -> int | None:
+    if sample_labels.size == 0:
+        return None
+
+    noise_frac = _dilated_coverage(
+        sample_labels == LABEL_NOISE, NOISE_DILATE_SAMPLES
+    )
+    afib_frac = _dilated_coverage(
+        sample_labels == LABEL_AFIB, AFIB_DILATE_SAMPLES
+    )
+
+    if noise_frac >= AMBIGUOUS_NOISE_FRAC and afib_frac >= AMBIGUOUS_AFIB_FRAC:
+        return None
+    if noise_frac >= NOISE_FRAC_MIN:
         return LABEL_NOISE
-    if np.any(sample_labels == LABEL_AFIB):
+    if afib_frac >= AFIB_FRAC_MIN:
         return LABEL_AFIB
     return LABEL_NORMAL
 
@@ -380,20 +418,41 @@ def segment_and_label(
         )
 
     starts = np.arange(0, n_samples - WINDOW_SAMPLES + 1, STEP_SAMPLES, dtype=np.int64)
-    windows = np.empty((starts.size, WINDOW_SAMPLES), dtype=np.float32)
-    labels = np.empty((starts.size,), dtype=np.int64)
+    kept_windows: list[np.ndarray] = []
+    kept_labels: list[int] = []
+    n_ambiguous = 0
 
-    for i, start in enumerate(starts):
+    for start in starts:
         end = int(start) + WINDOW_SAMPLES
         window = signal[start:end]
         if is_invalid_amplitude(window):
-            labels[i] = LABEL_NOISE
+            label: int | None = LABEL_NOISE
         else:
-            labels[i] = label_window(sample_labels[start:end])
-        window_norm = zscore_normalize(window, eps=ZSCORE_EPS)
-        windows[i] = window_norm.astype(np.float32, copy=False)
+            label = label_window(sample_labels[start:end])
 
-    return windows, labels
+        if label is None:
+            n_ambiguous += 1
+            continue
+
+        window_norm = zscore_normalize(window, eps=ZSCORE_EPS)
+        kept_windows.append(window_norm.astype(np.float32, copy=False))
+        kept_labels.append(int(label))
+
+    if n_ambiguous:
+        logger.info(
+            "Excluded %d ambiguous windows (mixed Noise+AFib coverage)",
+            n_ambiguous,
+        )
+
+    if not kept_windows:
+        return (
+            np.empty((0, WINDOW_SAMPLES), dtype=np.float32),
+            np.empty((0,), dtype=np.int64),
+        )
+
+    X = np.stack(kept_windows, axis=0)
+    y = np.asarray(kept_labels, dtype=np.int64)
+    return X, y
 
 def process_record(
     record_id: int,
