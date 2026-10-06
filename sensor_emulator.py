@@ -14,6 +14,14 @@ from typing import Any, Final
 import numpy as np
 
 from preprocess_data import load_ecg_signal, resample_signal
+from synthetic_generator import (
+    VALID_RHYTHMS,
+    DatasetReplaySource,
+    SignalBatch,
+    SourceMode,
+    SyntheticParams,
+    SyntheticSignalEngine,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -135,14 +143,19 @@ def build_payload(
     record_id: int,
     samples: np.ndarray,
     sampling_rate: int = FS_TARGET,
+    *,
+    ground_truth_label: str | None = None,
 ) -> dict[str, Any]:
     arr = np.asarray(samples, dtype=np.float64).reshape(-1)
-    return {
+    payload: dict[str, Any] = {
         "record_id": int(record_id),
         "timestamp": float(time.time()),
         "sampling_rate": int(sampling_rate),
         "samples": [float(x) for x in arr.tolist()],
     }
+    if ground_truth_label is not None:
+        payload["ground_truth_label"] = str(ground_truth_label)
+    return payload
 
 async def _pace_until(next_deadline: float) -> float:
     delay = next_deadline - time.perf_counter()
@@ -175,29 +188,41 @@ class EmulatorRuntime:
         records: dict[str, np.ndarray],
         *,
         initial_profile: str = "normal",
+        initial_mode: SourceMode = "dataset",
     ) -> None:
         if initial_profile not in records:
             raise ValueError(f"Unknown initial profile {initial_profile!r}")
         self._records = records
         self._lock = asyncio.Lock()
-        self.current_profile: str = initial_profile
-        self.noise_level: float = 0.0
+        self.mode: SourceMode = initial_mode
+        self.dataset_source = DatasetReplaySource(
+            records=records,
+            profile_record_ids=dict(PROFILE_RECORDS),
+            initial_profile=initial_profile,
+            sample_rate=FS_TARGET,
+        )
+        self.synthetic_source = SyntheticSignalEngine(
+            sample_rate=FS_TARGET,
+            params=SyntheticParams(),
+            seed=42,
+        )
         self.active_scenario: str | None = None
         self.scenario_t0: float | None = None
-        self.cursors: dict[str, int] = {name: 0 for name in records}
-        self.last_emitted_sample: float | None = None
-        self._pending_continuity: bool = False
-        self._active_stream_profile: str = initial_profile
         self.started_at: float = time.perf_counter()
         self.ws_connected: bool = False
-        self._sample_clock: int = 0
-        self._noise_scales: dict[str, float] = {
-            name: float(max(1.0, 0.05 * np.std(sig))) for name, sig in records.items()
-        }
-        self._drift_amps: dict[str, float] = {
-            name: float(max(1.0, 0.02 * np.std(sig))) for name, sig in records.items()
-        }
-        self._rng = np.random.default_rng(42)
+        self._last_ground_truth: str = "normal"
+
+    @property
+    def current_profile(self) -> str:
+        if self.mode == "synthetic":
+            return str(self.synthetic_source.params.rhythm_type)
+        return self.dataset_source.current_profile
+
+    @property
+    def noise_level(self) -> float:
+        if self.mode == "synthetic":
+            return float(self.synthetic_source.params.noise_level)
+        return float(self.dataset_source.noise_level)
 
     def status(self) -> dict[str, Any]:
         now = time.perf_counter()
@@ -207,18 +232,23 @@ class EmulatorRuntime:
         scenario_elapsed: float | None = None
         profile = self.current_profile
 
-        if self.active_scenario is not None and self.scenario_t0 is not None:
+        if (
+            self.mode == "dataset"
+            and self.active_scenario is not None
+            and self.scenario_t0 is not None
+        ):
             elapsed = now - self.scenario_t0
             scenario_elapsed = float(elapsed)
             phase = _scenario_phase_at(self.active_scenario, elapsed)
             if phase is None:
-                profile = self.current_profile
+                profile = self.dataset_source.current_profile
             else:
                 profile, phase_label, phase_remaining, _ = phase
 
-        return {
+        body: dict[str, Any] = {
+            "mode": self.mode,
             "current_profile": profile,
-            "active_scenario": self.active_scenario,
+            "active_scenario": self.active_scenario if self.mode == "dataset" else None,
             "scenario_phase": phase_label,
             "scenario_phase_remaining_s": (
                 None if phase_remaining is None else round(float(phase_remaining), 2)
@@ -229,9 +259,63 @@ class EmulatorRuntime:
             "noise_injection_level": float(self.noise_level),
             "uptime_seconds": round(float(uptime), 2),
             "ws_connected": bool(self.ws_connected),
+            "ground_truth_label": self._last_ground_truth,
+            "synthetic_params": self.synthetic_source.params.as_dict(),
         }
+        return body
+
+    async def set_source(self, mode: str) -> dict[str, Any]:
+        if mode not in ("dataset", "synthetic"):
+            raise ValueError(
+                f"mode must be 'dataset' or 'synthetic', got {mode!r}"
+            )
+        async with self._lock:
+            if mode == self.mode:
+                return self.status()
+            if mode == "synthetic":
+                if self.active_scenario is not None:
+                    logger.info(
+                        "Aborting scenario %s due to set_source(synthetic)",
+                        self.active_scenario,
+                    )
+                self.active_scenario = None
+                self.scenario_t0 = None
+            self.mode = mode  # type: ignore[assignment]
+            logger.info("Signal source switched to %s", mode)
+        return self.status()
+
+    async def set_synthetic_params(
+        self,
+        *,
+        bpm: float | None = None,
+        rhythm_type: str | None = None,
+        noise_level: float | None = None,
+        baseline_drift: bool | None = None,
+    ) -> dict[str, Any]:
+        if self.mode != "synthetic":
+            raise ValueError(
+                "set_synthetic_params requires mode='synthetic'; "
+                "call /set_source first"
+            )
+        kwargs: dict[str, Any] = {}
+        if bpm is not None:
+            kwargs["bpm"] = bpm
+        if rhythm_type is not None:
+            kwargs["rhythm_type"] = rhythm_type
+        if noise_level is not None:
+            kwargs["noise_level"] = noise_level
+        if baseline_drift is not None:
+            kwargs["baseline_drift"] = baseline_drift
+        if kwargs:
+            await self.synthetic_source.update_params(**kwargs)
+        return self.status()
 
     async def set_profile(self, profile: str) -> dict[str, Any]:
+        if self.mode != "dataset":
+            raise ValueError(
+                "set_profile is only valid in dataset mode; "
+                "use /set_synthetic_params for synthetic rhythm"
+            )
         if profile not in self._records:
             raise ValueError(
                 f"Unknown profile {profile!r}. Expected one of {sorted(self._records)}"
@@ -241,19 +325,19 @@ class EmulatorRuntime:
                 logger.info("Aborting scenario %s due to set_profile", self.active_scenario)
             self.active_scenario = None
             self.scenario_t0 = None
-            if profile != self._active_stream_profile:
-                self._pending_continuity = True
-            self.current_profile = profile
-            self._active_stream_profile = profile
+        await self.dataset_source.set_profile(profile)
         return self.status()
 
     async def set_noise(self, level: float) -> dict[str, Any]:
-        clamped = float(np.clip(level, 0.0, 1.0))
-        async with self._lock:
-            self.noise_level = clamped
+        if self.mode == "synthetic":
+            await self.synthetic_source.update_params(noise_level=float(level))
+        else:
+            await self.dataset_source.set_noise(level)
         return self.status()
 
     async def run_scenario(self, scenario: str) -> dict[str, Any]:
+        if self.mode != "dataset":
+            raise ValueError("run_scenario is only valid in dataset mode")
         if scenario not in SCENARIO_TIMELINES:
             raise ValueError(
                 f"Unknown scenario {scenario!r}. Expected one of "
@@ -263,11 +347,8 @@ class EmulatorRuntime:
             self.active_scenario = scenario
             self.scenario_t0 = time.perf_counter()
             first_profile = SCENARIO_TIMELINES[scenario][0][1]
-            if first_profile != self._active_stream_profile:
-                self._pending_continuity = True
-            self._active_stream_profile = first_profile
-            self.current_profile = first_profile
             logger.info("Started scenario %s", scenario)
+        await self.dataset_source.set_profile(first_profile)
         return self.status()
 
     async def stop_scenario(self) -> dict[str, Any]:
@@ -278,71 +359,32 @@ class EmulatorRuntime:
             self.scenario_t0 = None
         return self.status()
 
-    def _pull_raw(self, profile: str, n: int) -> np.ndarray:
-        signal = self._records[profile]
-        length = int(signal.size)
-        cursor = int(self.cursors[profile]) % length
-        end = cursor + n
-        if end <= length:
-            batch = signal[cursor:end].copy()
-            cursor = end % length
-        else:
-            first = signal[cursor:]
-            need = n - int(first.size)
-            second = signal[:need]
-            batch = np.concatenate([first, second])
-            cursor = need
-        self.cursors[profile] = cursor
-        return batch
-
-    def _apply_noise(self, profile: str, samples: np.ndarray) -> np.ndarray:
-        level = float(self.noise_level)
-        if level <= 0.0:
-            return samples
-        sigma = self._noise_scales[profile]
-        amp = self._drift_amps[profile]
-        noise = self._rng.normal(0.0, sigma * level, size=samples.shape)
-        t0 = self._sample_clock / float(FS_TARGET)
-        t = t0 + np.arange(samples.size, dtype=np.float64) / float(FS_TARGET)
-        drift = level * amp * np.sin(2.0 * np.pi * 0.3 * t)
-        return samples + noise + drift
-
-    async def next_batch(self, n: int) -> tuple[int, np.ndarray]:
+    async def next_batch(self, n: int) -> SignalBatch:
         if n < 1:
             raise ValueError(f"n must be >= 1, got {n}")
 
+        if self.mode == "synthetic":
+            batch = await self.synthetic_source.next_batch(n)
+            self._last_ground_truth = batch.ground_truth_label
+            return batch
+
+        target_profile: str | None = None
         async with self._lock:
-            profile = self.current_profile
             if self.active_scenario is not None and self.scenario_t0 is not None:
                 elapsed = time.perf_counter() - self.scenario_t0
                 phase = _scenario_phase_at(self.active_scenario, elapsed)
                 if phase is None:
-
                     self.active_scenario = None
                     self.scenario_t0 = None
-                    profile = self.current_profile
                 else:
-                    profile, _, _, _ = phase
-                    self.current_profile = profile
+                    target_profile, _, _, _ = phase
 
-            if profile != self._active_stream_profile:
-                self._pending_continuity = True
-                self._active_stream_profile = profile
+        if target_profile is not None and target_profile != self.dataset_source.current_profile:
+            await self.dataset_source.set_profile(target_profile)
 
-            samples = self._pull_raw(profile, n)
-
-            if self._pending_continuity and self.last_emitted_sample is not None:
-                offset = float(self.last_emitted_sample) - float(samples[0])
-                samples = samples + offset
-                self._pending_continuity = False
-            elif self._pending_continuity:
-                self._pending_continuity = False
-
-            samples = self._apply_noise(profile, samples)
-            self.last_emitted_sample = float(samples[-1])
-            self._sample_clock += int(samples.size)
-            record_id = PROFILE_RECORDS[profile]
-            return record_id, samples
+        batch = await self.dataset_source.next_batch(n)
+        self._last_ground_truth = batch.ground_truth_label
+        return batch
 
 def preload_all_profiles(raw_dir: Path) -> dict[str, np.ndarray]:
     records: dict[str, np.ndarray] = {}
@@ -386,19 +428,25 @@ async def stream_from_runtime(
                     await _pace_until(next_deadline)
                     next_deadline += interval_sec
 
-                    record_id, batch = await runtime.next_batch(batch_size)
-                    payload = build_payload(record_id, batch)
+                    batch = await runtime.next_batch(batch_size)
+                    payload = build_payload(
+                        batch.record_id,
+                        batch.samples,
+                        ground_truth_label=batch.ground_truth_label,
+                    )
                     await ws.send(json.dumps(payload))
-                    stats.record_packet(batch.size)
+                    stats.record_packet(batch.samples.size)
 
                     if stats.packets_sent == 1 or stats.packets_sent % 100 == 0:
                         st = runtime.status()
                         logger.info(
-                            "sent packets=%d profile=%s scenario=%s noise=%.2f",
+                            "sent packets=%d mode=%s profile=%s scenario=%s noise=%.2f gt=%s",
                             stats.packets_sent,
+                            st["mode"],
                             st["current_profile"],
                             st["active_scenario"],
                             st["noise_injection_level"],
+                            batch.ground_truth_label,
                         )
 
                     if max_packets is not None and stats.packets_sent >= max_packets:
@@ -444,16 +492,22 @@ async def stream_dry_run_runtime(
     while True:
         await _pace_until(next_deadline)
         next_deadline += interval_sec
-        record_id, batch = await runtime.next_batch(batch_size)
-        payload = build_payload(record_id, batch)
-        stats.record_packet(batch.size)
+        batch = await runtime.next_batch(batch_size)
+        payload = build_payload(
+            batch.record_id,
+            batch.samples,
+            ground_truth_label=batch.ground_truth_label,
+        )
+        stats.record_packet(batch.samples.size)
         packet_idx += 1
         logger.info(
-            "packet=%d record=%d shape=%s profile=%s",
+            "packet=%d record=%d shape=%s mode=%s profile=%s gt=%s",
             packet_idx,
-            record_id,
-            batch.shape,
+            batch.record_id,
+            batch.samples.shape,
+            runtime.mode,
             runtime.current_profile,
+            batch.ground_truth_label,
         )
         if packet_idx == 1 or packet_idx % 50 == 0:
             logger.debug("payload=%s", json.dumps(payload))
@@ -511,12 +565,70 @@ def create_control_app(runtime: EmulatorRuntime) -> Any:
         status = await runtime.stop_scenario()
         return web.json_response(status)
 
+    async def handle_set_source(request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"error": "invalid JSON body"}, status=400)
+        mode = body.get("mode")
+        if not isinstance(mode, str):
+            return web.json_response({"error": "mode must be a string"}, status=400)
+        try:
+            status = await runtime.set_source(mode)
+        except ValueError as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        return web.json_response(status)
+
+    async def handle_set_synthetic_params(request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"error": "invalid JSON body"}, status=400)
+        if not isinstance(body, dict):
+            return web.json_response({"error": "body must be a JSON object"}, status=400)
+
+        kwargs: dict[str, Any] = {}
+        if "bpm" in body:
+            try:
+                kwargs["bpm"] = float(body["bpm"])
+            except (TypeError, ValueError):
+                return web.json_response({"error": "bpm must be a float"}, status=400)
+        if "rhythm_type" in body:
+            rhythm = body["rhythm_type"]
+            if not isinstance(rhythm, str) or rhythm not in VALID_RHYTHMS:
+                return web.json_response(
+                    {
+                        "error": (
+                            f"rhythm_type must be one of {sorted(VALID_RHYTHMS)}"
+                        )
+                    },
+                    status=400,
+                )
+            kwargs["rhythm_type"] = rhythm
+        if "noise_level" in body:
+            try:
+                kwargs["noise_level"] = float(body["noise_level"])
+            except (TypeError, ValueError):
+                return web.json_response(
+                    {"error": "noise_level must be a float"}, status=400
+                )
+        if "baseline_drift" in body:
+            kwargs["baseline_drift"] = bool(body["baseline_drift"])
+
+        try:
+            status = await runtime.set_synthetic_params(**kwargs)
+        except ValueError as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        return web.json_response(status)
+
     app = web.Application()
     app.router.add_get("/status", handle_status)
     app.router.add_post("/set_profile", handle_set_profile)
     app.router.add_post("/set_noise", handle_set_noise)
     app.router.add_post("/run_scenario", handle_run_scenario)
     app.router.add_post("/stop_scenario", handle_stop_scenario)
+    app.router.add_post("/set_source", handle_set_source)
+    app.router.add_post("/set_synthetic_params", handle_set_synthetic_params)
     return app
 
 async def run_control_server(
