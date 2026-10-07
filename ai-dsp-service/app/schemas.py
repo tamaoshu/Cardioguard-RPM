@@ -1,0 +1,110 @@
+
+from __future__ import annotations
+
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field, field_validator
+
+RhythmType = Literal["NORMAL", "AFIB", "TACHYCARDIA", "BRADYCARDIA"]
+SourceMode = Literal["synthetic", "dataset"]
+PredictedClass = Literal["NORMAL", "ARRHYTHMIA", "NOISE"]
+ControlCommand = Literal[
+    "UPDATE_GENERATOR",
+    "START_GENERATOR",
+    "STOP_GENERATOR",
+    "SWITCH_MODE",
+]
+
+class GeneratorParams(BaseModel):
+
+    bpm: float = Field(default=75.0, ge=40.0, le=180.0)
+    rhythm_type: RhythmType = "NORMAL"
+    noise_level: float = Field(default=0.02, ge=0.0, le=0.5)
+    baseline_drift: bool = False
+    profile: str | None = Field(
+        default=None,
+        description="Dataset replay profile: normal | arrhythmia | noise",
+    )
+
+class ControlMessage(BaseModel):
+
+    telemetry_token: UUID
+    command: ControlCommand = "UPDATE_GENERATOR"
+    mode: SourceMode | None = None
+    params: GeneratorParams = Field(default_factory=GeneratorParams)
+
+class WaveformChunk(BaseModel):
+
+    raw: list[float]
+    filtered: list[float]
+
+class AnalysisBlock(BaseModel):
+
+    window_ready: bool
+    hr_bpm: float = 0.0
+    sdnn_ms: float = 0.0
+    rmssd_ms: float = 0.0
+    sqi: float = 0.0
+    predicted_class: PredictedClass | Literal["UNRELIABLE_NOISE"] = "NORMAL"
+    probabilities: dict[str, float] = Field(
+        default_factory=lambda: {"NORMAL": 0.0, "ARRHYTHMIA": 0.0, "NOISE": 0.0}
+    )
+    ground_truth_class: PredictedClass | None = None
+    is_match: bool | None = None
+    inference_latency_ms: float = 0.0
+    alert_blocked: bool = False
+
+class ProcessedMessage(BaseModel):
+
+    telemetry_token: UUID
+    timestamp_ms: int
+    waveform_chunk: WaveformChunk
+    analysis: AnalysisBlock
+    signal_source: SourceMode = "synthetic"
+
+    def to_kafka_dict(self) -> dict[str, Any]:
+        return self.model_dump(mode="json")
+
+def map_rhythm_to_internal(rhythm: str) -> str:
+    mapping = {
+        "NORMAL": "normal",
+        "AFIB": "afib",
+        "TACHYCARDIA": "tachycardia",
+        "BRADYCARDIA": "bradycardia",
+        "normal": "normal",
+        "afib": "afib",
+        "tachycardia": "tachycardia",
+        "bradycardia": "bradycardia",
+    }
+    key = mapping.get(rhythm)
+    if key is None:
+        raise ValueError(f"Unsupported rhythm_type: {rhythm!r}")
+    return key
+
+def map_gt_to_contract(label: str) -> PredictedClass:
+    normalized = label.strip().lower()
+    if normalized in {"afib", "arrhythmia"}:
+        return "ARRHYTHMIA"
+    if normalized == "noise":
+        return "NOISE"
+    return "NORMAL"
+
+def map_pred_to_contract(class_name: str) -> PredictedClass:
+    normalized = class_name.strip().lower()
+    if normalized in {"afib", "arrhythmia"}:
+        return "ARRHYTHMIA"
+    if normalized == "noise":
+        return "NOISE"
+    return "NORMAL"
+
+class ControlRequestBody(BaseModel):
+
+    command: ControlCommand = "UPDATE_GENERATOR"
+    mode: SourceMode | None = None
+    params: GeneratorParams = Field(default_factory=GeneratorParams)
+
+    @field_validator("params", mode="before")
+    @classmethod
+    def _default_params(cls, value: Any) -> Any:
+        return value if value is not None else {}

@@ -1,0 +1,134 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cardioguard-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cardioguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cardioguard_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-cardioguard}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    ports:
+      - "5432:5432"
+    networks:
+      - backend-secure-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cardioguard} -d ${POSTGRES_DB:-cardioguard}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  influxdb:
+    image: influxdb:2.7
+    container_name: cardioguard-influxdb
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: ${INFLUXDB_USERNAME:-admin}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUXDB_PASSWORD:-cardioguard_dev}
+      DOCKER_INFLUXDB_INIT_ORG: ${INFLUXDB_ORG:-zhytomyr_polytechnic}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${INFLUXDB_BUCKET:-biometrics_ts}
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUXDB_TOKEN:-cardioguard-influx-dev-token}
+      DOCKER_INFLUXDB_INIT_RETENTION: ${INFLUXDB_RETENTION:-7d}
+    volumes:
+      - influx_data:/var/lib/influxdb2
+    ports:
+      - "8086:8086"
+    networks:
+      - backend-secure-net
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redpanda:
+    image: redpandadata/redpanda:v24.2.4
+    container_name: cardioguard-redpanda
+    command:
+      - redpanda
+      - start
+      - --overprovisioned
+      - --smp=1
+      - --memory=512M
+      - --reserve-memory=0M
+      - --node-id=0
+      - --check=false
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+      - --pandaproxy-addr=internal://0.0.0.0:8082,external://0.0.0.0:18082
+      - --advertise-pandaproxy-addr=internal://redpanda:8082,external://localhost:18082
+      - --schema-registry-addr=internal://0.0.0.0:8081,external://0.0.0.0:18081
+      - --rpc-addr=redpanda:33145
+      - --advertise-rpc-addr=redpanda:33145
+    ports:
+      - "19092:19092"
+      - "18082:18082"
+      - "18081:18081"
+    volumes:
+      - redpanda_data:/var/lib/redpanda/data
+    networks:
+      - backend-secure-net
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster info -X brokers=redpanda:9092 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  redpanda-init:
+    image: redpandadata/redpanda:v24.2.4
+    container_name: cardioguard-redpanda-init
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    volumes:
+      - ./infra/redpanda/create-topics.sh:/create-topics.sh:ro
+    entrypoint: ["/bin/sh", "/create-topics.sh"]
+    networks:
+      - backend-secure-net
+    restart: "no"
+
+  ai-dsp-service:
+    build:
+      context: ./ai-dsp-service
+      dockerfile: Dockerfile
+    container_name: cardioguard-ai-dsp
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-redpanda:9092}
+      INFLUXDB_URL: http://influxdb:8086
+      INFLUXDB_TOKEN: ${INFLUXDB_TOKEN:-cardioguard-influx-dev-token}
+      INFLUXDB_ORG: ${INFLUXDB_ORG:-zhytomyr_polytechnic}
+      INFLUXDB_BUCKET: ${INFLUXDB_BUCKET:-biometrics_ts}
+      DEFAULT_TELEMETRY_TOKEN: ${DEFAULT_TELEMETRY_TOKEN:-9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d}
+      MODEL_PATH: /app/models/cardio_cnn_lstm.onnx
+      DATA_RAW_DIR: /data/raw
+      AUTO_START_GENERATOR: "true"
+    volumes:
+      - ./data:/data:ro
+      - ./ai-dsp-service/models:/app/models:ro
+    ports:
+      - "${AI_DSP_PORT:-8081}:8081"
+    depends_on:
+      redpanda-init:
+        condition: service_completed_successfully
+      influxdb:
+        condition: service_healthy
+    networks:
+      - backend-secure-net
+      - frontend-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+networks:
+  frontend-net:
+    driver: bridge
+  backend-secure-net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  influx_data:
+  redpanda_data:
