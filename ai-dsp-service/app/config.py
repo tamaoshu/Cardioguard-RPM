@@ -1,0 +1,49 @@
+
+from __future__ import annotations
+
+from pathlib import Path
+from uuid import UUID
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+class Settings(BaseSettings):
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        populate_by_name=True,
+    )
+
+    kafka_bootstrap_servers: str = Field(
+        default="localhost:19092",
+        alias="KAFKA_BOOTSTRAP_SERVERS",
+    )
+    influxdb_url: str = Field(default="http://localhost:8086", alias="INFLUXDB_URL")
+    influxdb_token: str = Field(
+        default="cardioguard-influx-dev-token",
+        alias="INFLUXDB_TOKEN",
+    )
+    influxdb_org: str = Field(default="zhytomyr_polytechnic", alias="INFLUXDB_ORG")
+    influxdb_bucket: str = Field(default="biometrics_ts", alias="INFLUXDB_BUCKET")
+    default_telemetry_token: UUID = Field(
+        default=UUID("9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"),
+        alias="DEFAULT_TELEMETRY_TOKEN",
+    )
+    model_path: Path = Field(
+        default=Path(__file__).resolve().parents[1] / "models" / "cardio_cnn_lstm.onnx",
+        alias="MODEL_PATH",
+    )
+    data_raw_dir: Path = Field(
+        default=Path(__file__).resolve().parents[2] / "data" / "raw",
+        alias="DATA_RAW_DIR",
+    )
+    auto_start_generator: bool = Field(default=True, alias="AUTO_START_GENERATOR")
+    chunk_size: int = Field(default=10, alias="CHUNK_SIZE")
+    chunk_interval_ms: int = Field(default=100, alias="CHUNK_INTERVAL_MS")
+    kafka_enabled: bool = Field(default=True, alias="KAFKA_ENABLED")
+    influx_enabled: bool = Field(default=True, alias="INFLUX_ENABLED")
+
+def get_settings() -> Settings:
+    return Settings()

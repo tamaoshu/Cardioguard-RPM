@@ -10,12 +10,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --upgrade pip && pip install -r requirements.txt
+COPY requirements-runtime.txt .
+RUN pip install --upgrade pip && pip install -r requirements-runtime.txt
 
 COPY app ./app
 COPY models ./models
-COPY training ./training
 
 EXPOSE 8081
 
