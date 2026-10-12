@@ -1,23 +1,42 @@
-# Local / private materials
+# ---------------------------------------------------------------------------
+# Local / private materials (specs, IDE assistant rules, scratch notes)
+# ---------------------------------------------------------------------------
 private/
+.cursorrules
+.cursor/
+.cursorignore
+.cursorindexingignore
+AGENTS.md
+CLAUDE.md
+.claude/
+.codex/
+.continue/
+.aider*
+.windsurf/
 .idea/
-.vscode/
-*.code-workspace
 *.plan.md
 code_artifact*.md
 *_artifact*.md
 
-# OS junk
+# ---------------------------------------------------------------------------
+# Editor / OS
+# ---------------------------------------------------------------------------
+.vscode/
+*.code-workspace
 .DS_Store
 Thumbs.db
 Desktop.ini
 
+# ---------------------------------------------------------------------------
 # Environment / secrets
+# ---------------------------------------------------------------------------
 .env
 .env.*
 !.env.example
 
+# ---------------------------------------------------------------------------
 # Python
+# ---------------------------------------------------------------------------
 __pycache__/
 *.py[cod]
 *$py.class
@@ -36,20 +55,23 @@ htmlcov/
 venv/
 env/
 
+# ---------------------------------------------------------------------------
 # Node / frontend
+# ---------------------------------------------------------------------------
 node_modules/
 frontend-client/dist/
 frontend-client/.vite/
 *.log
 npm-debug.log*
 
-# Datasets & large binary artifacts
+# ---------------------------------------------------------------------------
+# Datasets & large binary artifacts (keep sources; data lives outside VCS)
+# ---------------------------------------------------------------------------
 data/raw/
 data/processed/
-data/external/
 *.npz
 
-# Model weights (see README for local placement)
+# Model weights are large; keep a note in README how to obtain them locally.
 models/*.onnx
 models/*.pt
 models/*.pth
@@ -59,21 +81,17 @@ ai-dsp-service/models/*.pth
 !ai-dsp-service/models/.gitkeep
 !models/.gitkeep
 
-# Generated report JSON
-reports/*_metrics.json
+# ---------------------------------------------------------------------------
+# Generated reports / caches (committed figures for thesis may be force-added)
+# ---------------------------------------------------------------------------
+reports/sprint1_metrics.json
+reports/sprint1_metrics.md
+reports/chapter3_metrics.json
 reports/chapter3_metrics.md
-reports/baseline_test_with_new_model.json
-reports/legacy_test_with_v2_model.json
-reports/*_with_*_model.json
+reports/model_eval_metrics.json
 
+# ---------------------------------------------------------------------------
 # Docker / local runtime leftovers
+# ---------------------------------------------------------------------------
 docker-data/
 *.pid
-
-# Java / Maven
-core-service/target/
-**/target/
-*.class
-
-# Load-test exports
-load-tests/results/

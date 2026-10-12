@@ -79,7 +79,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.influx = influx
 
     logger.info(
-        "AI DSP ready model=%s kafka=%s influx=%s token=%s",
+        "Service ready model=%s kafka=%s influx=%s token=%s",
         engine.model_name,
         kafka is not None,
         influx is not None,
@@ -94,7 +94,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await influx.stop()
 
 app = FastAPI(
-    title="CardioGuard-RPM AI & DSP Service",
+    title="CardioGuard-RPM DSP Service",
     version="0.1.0",
     lifespan=lifespan,
 )
@@ -153,10 +153,9 @@ async def post_control(
     kafka: KafkaBridge | None = app.state.kafka
 
     if telemetry_token != settings.default_telemetry_token:
-
         raise HTTPException(
             status_code=404,
-            detail="Unknown telemetry_token for this AI DSP instance",
+            detail="Unknown telemetry_token for this service instance",
         )
 
     msg = ControlMessage(

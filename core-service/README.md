@@ -1,7 +1,11 @@
-# core-service (Sprint 2)
+# core-service
 
-Java 21 / Spring Boot 3.3 microservice for CardioGuard-RPM.
+Мікросервіс бізнес-логіки CardioGuard-RPM на Java 21 / Spring Boot 3.3:
 
-Sprint 1 delivers only the PostgreSQL schema (`infra/postgres/init.sql`) and
-Docker service. Implementation of JWT, RBAC, Kafka bridge, STOMP, alerts, and
-PDF export starts in Sprint 2.
+- автентифікація JWT та RBAC;
+- профілі пацієнтів з `pgcrypto`;
+- міст Kafka → STOMP;
+- клінічні тривоги, аудит, експорт PDF.
+
+Схема PostgreSQL уже підключена через `infra/postgres/init.sql` у Docker Compose.
+Реалізація модулів Spring — у наступній ітерації розробки.
