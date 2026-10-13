@@ -82,13 +82,10 @@ ai-dsp-service/models/*.pth
 !models/.gitkeep
 
 # ---------------------------------------------------------------------------
-# Generated reports / caches (committed figures for thesis may be force-added)
+# Generated report JSON (Markdown summaries under reports/ may be committed)
 # ---------------------------------------------------------------------------
-reports/sprint1_metrics.json
-reports/sprint1_metrics.md
-reports/chapter3_metrics.json
+reports/*_metrics.json
 reports/chapter3_metrics.md
-reports/model_eval_metrics.json
 
 # ---------------------------------------------------------------------------
 # Docker / local runtime leftovers

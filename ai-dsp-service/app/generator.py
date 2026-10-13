@@ -19,7 +19,7 @@ DEFAULT_NOISE_LEVEL: Final[float] = 0.02
 NOISE_LABEL_THRESHOLD: Final[float] = 0.35
 MOTION_SPIKE_PROB: Final[float] = 0.002
 MOTION_SPIKE_AMP: Final[float] = 3.5
-DRIFT_FREQ_HZ: Final[float] = 0.25  # TZ respiratory harmonic
+DRIFT_FREQ_HZ: Final[float] = 0.25  # respiratory baseline harmonic
 DRIFT_AMP: Final[float] = 0.15
 
 RhythmType = Literal["normal", "afib", "bradycardia", "tachycardia"]

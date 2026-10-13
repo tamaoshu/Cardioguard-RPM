@@ -39,7 +39,6 @@ def test_hrv_on_synthetic_normal() -> None:
     engine = SyntheticSignalEngine(params=SyntheticParams(bpm=75, rhythm_type="normal", noise_level=0.0))
 
     samples = engine.generate_batch(1000).samples
-
     norm = (samples - samples.mean()) / (samples.std() + 1e-8)
     metrics = compute_cardio_metrics(norm)
     assert metrics.heart_rate_bpm == 0.0 or 40.0 <= metrics.heart_rate_bpm <= 180.0

@@ -16,7 +16,7 @@ F_HIGH: Final[float] = 8.0
 EPS: Final[float] = 1e-8
 WINDOW_SAMPLES: Final[int] = 1000
 CAPACITY: Final[int] = 1400  # 400-sample transient pad + 1000 inference window
-INFERENCE_STEP: Final[int] = 100  # TZ step = 1.0 s at 100 Hz
+INFERENCE_STEP: Final[int] = 100  # 1.0 s at 100 Hz
 TRANSIENT_SAMPLES: Final[int] = CAPACITY - WINDOW_SAMPLES  # 400
 
 MS_PER_SAMPLE: Final[float] = 1000.0 / FS

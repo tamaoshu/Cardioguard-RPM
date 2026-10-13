@@ -1,4 +1,4 @@
--- CardioGuard-RPM PostgreSQL bootstrap (Sprint 1 schema for Sprint 2 readiness)
+-- CardioGuard-RPM PostgreSQL schema bootstrap
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
