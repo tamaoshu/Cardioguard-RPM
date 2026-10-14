@@ -1,0 +1,64 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: cardioguard-core-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/cardioguard}
+    username: ${SPRING_DATASOURCE_USERNAME:cardioguard}
+    password: ${SPRING_DATASOURCE_PASSWORD:cardioguard_dev}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:19092}
+    consumer:
+      group-id: core-service
+      auto-offset-reset: latest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+
+cardioguard:
+  pii-encryption-key: ${PII_ENCRYPTION_KEY:change-me-aes-256-key}
+  jwt:
+    secret: ${JWT_SECRET:cardioguard-dev-jwt-secret-change-me-32bytes-min}
+    access-token-minutes: 15
+    refresh-token-hours: 24
+    refresh-cookie-name: refresh_token
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080}
+  alert:
+    pre-alert-floor: 0.35
+    consecutive-windows: 2
+    sqi-min: 0.45
+  seed:
+    enabled: ${SEED_DEMO_DATA:true}
+    doctor-email: doctor@cardioguard.local
+    doctor-password: Doctor123!
+    doctor-name: Demo Doctor
+    patient-full-name: Demo Patient
+    patient-telemetry-token: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  level:
+    root: INFO
+    ua.ztu.cardioguard: INFO
+    org.springframework.security: WARN
