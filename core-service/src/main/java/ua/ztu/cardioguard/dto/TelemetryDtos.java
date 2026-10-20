@@ -1,6 +1,7 @@
 package ua.ztu.cardioguard.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
@@ -14,9 +15,9 @@ public final class TelemetryDtos {
 
     public record GeneratorParams(
             Double bpm,
-            String rhythmType,
-            Double noiseLevel,
-            Boolean baselineDrift,
+            @JsonProperty("rhythm_type") String rhythmType,
+            @JsonProperty("noise_level") Double noiseLevel,
+            @JsonProperty("baseline_drift") Boolean baselineDrift,
             String profile
     ) {
     }
@@ -34,37 +35,37 @@ public final class TelemetryDtos {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record AnalysisBlock(
-            boolean windowReady,
-            double hrBpm,
-            double sdnnMs,
-            double rmssdMs,
+            @JsonProperty("window_ready") boolean windowReady,
+            @JsonProperty("hr_bpm") double hrBpm,
+            @JsonProperty("sdnn_ms") double sdnnMs,
+            @JsonProperty("rmssd_ms") double rmssdMs,
             double sqi,
-            String predictedClass,
+            @JsonProperty("predicted_class") String predictedClass,
             Map<String, Double> probabilities,
-            String groundTruthClass,
-            Boolean isMatch,
-            double inferenceLatencyMs,
-            boolean alertBlocked
+            @JsonProperty("ground_truth_class") String groundTruthClass,
+            @JsonProperty("is_match") Boolean isMatch,
+            @JsonProperty("inference_latency_ms") double inferenceLatencyMs,
+            @JsonProperty("alert_blocked") boolean alertBlocked
     ) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record ProcessedMessage(
-            UUID telemetryToken,
-            long timestampMs,
-            WaveformChunk waveformChunk,
+            @JsonProperty("telemetry_token") UUID telemetryToken,
+            @JsonProperty("timestamp_ms") long timestampMs,
+            @JsonProperty("waveform_chunk") WaveformChunk waveformChunk,
             AnalysisBlock analysis,
-            String signalSource
+            @JsonProperty("signal_source") String signalSource
     ) {
     }
 
     public record RiskStatusPayload(
-            UUID telemetryToken,
-            String riskStatus,
-            double pArrhythmia,
+            @JsonProperty("telemetry_token") UUID telemetryToken,
+            @JsonProperty("risk_status") String riskStatus,
+            @JsonProperty("p_arrhythmia") double pArrhythmia,
             double threshold,
             double sqi,
-            boolean windowReady
+            @JsonProperty("window_ready") boolean windowReady
     ) {
     }
 }

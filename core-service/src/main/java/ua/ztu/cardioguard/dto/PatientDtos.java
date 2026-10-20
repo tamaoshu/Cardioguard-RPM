@@ -16,12 +16,12 @@ public final class PatientDtos {
             String medicalHistory,
             @NotNull @Min(1900) @Max(2100) Integer birthYear,
             @NotBlank String biologicalSex,
-            @Min(20) @Max(95) Double alertThreshold
+            Double alertThreshold
     ) {
     }
 
     public record UpdateThresholdRequest(
-            @NotNull @Min(20) @Max(95) Double alertThreshold
+            @NotNull Double alertThreshold
     ) {
     }
 
