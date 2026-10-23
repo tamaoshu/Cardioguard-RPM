@@ -122,6 +122,40 @@ services:
       timeout: 5s
       retries: 20
 
+  core-service:
+    build:
+      context: ./core-service
+      dockerfile: Dockerfile
+    container_name: cardioguard-core
+    environment:
+      SERVER_PORT: 8080
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-cardioguard}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-cardioguard}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-cardioguard_dev}
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-redpanda:9092}
+      PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:-change-me-aes-256-key}
+      JWT_SECRET: ${JWT_SECRET:-cardioguard-dev-jwt-secret-change-me-32bytes-min}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080}
+    ports:
+      - "${CORE_SERVICE_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda-init:
+        condition: service_completed_successfully
+      ai-dsp-service:
+        condition: service_healthy
+    networks:
+      - backend-secure-net
+      - frontend-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
 networks:
   frontend-net:
     driver: bridge

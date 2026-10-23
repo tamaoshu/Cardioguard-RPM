@@ -37,7 +37,6 @@ public class AlertService {
     private final PatientProfileRepository patientProfileRepository;
     private final UserRepository userRepository;
     private final PatientService patientService;
-    private final OwnershipGuard ownershipGuard;
     private final TelemetryWsService telemetryWsService;
     private final AlertEventProducer alertEventProducer;
     private final CardioguardProperties properties;
@@ -48,7 +47,6 @@ public class AlertService {
             PatientProfileRepository patientProfileRepository,
             UserRepository userRepository,
             PatientService patientService,
-            OwnershipGuard ownershipGuard,
             TelemetryWsService telemetryWsService,
             AlertEventProducer alertEventProducer,
             CardioguardProperties properties
@@ -57,7 +55,6 @@ public class AlertService {
         this.patientProfileRepository = patientProfileRepository;
         this.userRepository = userRepository;
         this.patientService = patientService;
-        this.ownershipGuard = ownershipGuard;
         this.telemetryWsService = telemetryWsService;
         this.alertEventProducer = alertEventProducer;
         this.properties = properties;

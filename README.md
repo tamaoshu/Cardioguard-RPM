@@ -1,8 +1,7 @@
 # CardioGuard-RPM
 
 Програмний комплекс інтелектуального аналізу біометричних часових рядів та
-дистанційного кардіологічного моніторингу пацієнтів (магістерська робота,
-спеціальність 121 «Інженерія програмного забезпечення»).
+дистанційного кардіологічного моніторингу пацієнтів.
 
 ## Структура репозиторію
 
@@ -28,22 +27,41 @@ docker compose up --build
 
 | Сервіс | Порт |
 |--------|------|
+| core-service | 8080 |
 | ai-dsp-service | 8081 |
 | InfluxDB | 8086 |
 | Redpanda (Kafka API) | 19092 |
 | PostgreSQL | 5432 |
 
-Перевірка: `GET http://localhost:8081/health`
+Health:
 
-Керування генератором сигналу:
+- `GET http://localhost:8080/actuator/health`
+- `GET http://localhost:8081/health`
+
+### Автентифікація та API core-service
+
+Демо-лікар: `doctor@cardioguard.local` / `Doctor123!`
 
 ```bash
-curl -X POST http://localhost:8081/control/9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d \
+curl -c cookies.txt -X POST http://localhost:8080/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"doctor@cardioguard.local","password":"Doctor123!"}'
+
+curl -H "Authorization: Bearer <accessToken>" http://localhost:8080/api/patients
+```
+
+Керування генератором (канонічний шлях через core):
+
+```bash
+curl -X POST http://localhost:8080/api/telemetry/<patientId>/control \
+  -H "Authorization: Bearer <accessToken>" \
   -H "Content-Type: application/json" \
   -d '{"command":"UPDATE_GENERATOR","mode":"synthetic","params":{"bpm":125,"rhythm_type":"AFIB","noise_level":0.08,"baseline_drift":true}}'
 ```
 
-### Локальний запуск без брокера
+STOMP: `ws://localhost:8080/ws` → `/topic/telemetry.<telemetry_token>`
+
+### Локальний запуск ai-dsp без брокера
 
 ```bash
 cd ai-dsp-service

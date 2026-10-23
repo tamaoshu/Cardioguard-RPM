@@ -1,20 +1,17 @@
 package ua.ztu.cardioguard.service;
 
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import ua.ztu.cardioguard.config.CardioguardProperties;
-import ua.ztu.cardioguard.repository.PatientProfileRepository;
 
 @Service
 public class PiiCryptoService {
 
-    private final PatientProfileRepository patientProfileRepository;
+    private final JdbcTemplate jdbcTemplate;
     private final String encryptionKey;
 
-    public PiiCryptoService(
-            PatientProfileRepository patientProfileRepository,
-            CardioguardProperties properties
-    ) {
-        this.patientProfileRepository = patientProfileRepository;
+    public PiiCryptoService(JdbcTemplate jdbcTemplate, CardioguardProperties properties) {
+        this.jdbcTemplate = jdbcTemplate;
         this.encryptionKey = properties.piiEncryptionKey();
     }
 
@@ -22,13 +19,23 @@ public class PiiCryptoService {
         if (plaintext == null) {
             return null;
         }
-        return patientProfileRepository.encrypt(plaintext, encryptionKey);
+        return jdbcTemplate.queryForObject(
+                "SELECT pgp_sym_encrypt(?, ?)",
+                byte[].class,
+                plaintext,
+                encryptionKey
+        );
     }
 
     public String decrypt(byte[] cipher) {
         if (cipher == null || cipher.length == 0) {
             return null;
         }
-        return patientProfileRepository.decrypt(cipher, encryptionKey);
+        return jdbcTemplate.queryForObject(
+                "SELECT pgp_sym_decrypt(?, ?)",
+                String.class,
+                cipher,
+                encryptionKey
+        );
     }
 }
