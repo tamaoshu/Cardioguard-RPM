@@ -1,8 +1,6 @@
 package ua.ztu.cardioguard.security;
 
 import jakarta.servlet.http.HttpServletRequest;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.UUID;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
@@ -16,17 +14,16 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.server.ResponseStatusException;
-import ua.ztu.cardioguard.domain.AuditLog;
-import ua.ztu.cardioguard.repository.AuditLogRepository;
+import ua.ztu.cardioguard.service.AuditLogService;
 
 @Aspect
 @Component
 public class AuditAspect {
 
-    private final AuditLogRepository auditLogRepository;
+    private final AuditLogService auditLogService;
 
-    public AuditAspect(AuditLogRepository auditLogRepository) {
-        this.auditLogRepository = auditLogRepository;
+    public AuditAspect(AuditLogService auditLogService) {
+        this.auditLogService = auditLogService;
     }
 
     @Around("@annotation(auditable)")
@@ -34,11 +31,11 @@ public class AuditAspect {
         String status = "SUCCESS";
         try {
             return pjp.proceed();
-        } catch (AccessDeniedException | ResponseStatusException ex) {
-            if (ex instanceof ResponseStatusException rse
-                    && rse.getStatusCode() == HttpStatus.FORBIDDEN) {
-                status = "FORBIDDEN";
-            } else if (ex instanceof AccessDeniedException) {
+        } catch (AccessDeniedException ex) {
+            status = "FORBIDDEN";
+            throw ex;
+        } catch (ResponseStatusException ex) {
+            if (ex.getStatusCode() == HttpStatus.FORBIDDEN) {
                 status = "FORBIDDEN";
             } else {
                 status = "ERROR";
@@ -48,19 +45,14 @@ public class AuditAspect {
             status = "ERROR";
             throw ex;
         } finally {
-            persist(auditable, pjp, status);
+            auditLogService.write(
+                    currentUserId(),
+                    auditable.action(),
+                    resolveTarget(auditable, pjp),
+                    clientIp(),
+                    status
+            );
         }
-    }
-
-    private void persist(Auditable auditable, ProceedingJoinPoint pjp, String status) {
-        AuditLog log = new AuditLog();
-        log.setActorUserId(currentUserId());
-        log.setActionType(auditable.action());
-        log.setTargetResourceId(resolveTarget(auditable, pjp));
-        log.setIpAddress(clientIp());
-        log.setStatus(status);
-        log.setCreatedAt(OffsetDateTime.now(ZoneOffset.UTC));
-        auditLogRepository.save(log);
     }
 
     private UUID currentUserId() {

@@ -25,18 +25,15 @@ public class PatientService {
     private final PatientProfileRepository patientProfileRepository;
     private final UserRepository userRepository;
     private final PiiCryptoService piiCryptoService;
-    private final OwnershipGuard ownershipGuard;
 
     public PatientService(
             PatientProfileRepository patientProfileRepository,
             UserRepository userRepository,
-            PiiCryptoService piiCryptoService,
-            OwnershipGuard ownershipGuard
+            PiiCryptoService piiCryptoService
     ) {
         this.patientProfileRepository = patientProfileRepository;
         this.userRepository = userRepository;
         this.piiCryptoService = piiCryptoService;
-        this.ownershipGuard = ownershipGuard;
     }
 
     @Transactional(readOnly = true)
@@ -88,10 +85,12 @@ public class PatientService {
 
     @Transactional(readOnly = true)
     public PatientProfile loadOwned(UUID patientId, UserPrincipal principal) {
-        PatientProfile patient = patientProfileRepository.findById(patientId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Patient not found"));
-        ownershipGuard.requirePatientOwner(patient, principal);
-        return patient;
+        if (principal.getRole() == ua.ztu.cardioguard.domain.Role.ROLE_ADMIN) {
+            return patientProfileRepository.findById(patientId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Patient not found"));
+        }
+        return patientProfileRepository.findByIdAndAssignedDoctorId(patientId, principal.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Access to patient denied"));
     }
 
     @Transactional(readOnly = true)
