@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AlertResponse,
   AnalysisBlock,
@@ -167,20 +167,20 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
     };
   }, [telemetryToken]);
 
-  const setAlerts = (alerts: AlertResponse[]) => {
+  const setAlerts = useCallback((alerts: AlertResponse[]) => {
     setState((prev) => ({ ...prev, alerts }));
-  };
+  }, []);
 
-  const upsertAlert = (alert: AlertResponse) => {
+  const upsertAlert = useCallback((alert: AlertResponse) => {
     setState((prev) => ({
       ...prev,
       alerts: prev.alerts.map((a) => (a.id === alert.id ? alert : a)),
     }));
-  };
+  }, []);
 
-  const onWindowReady = (handler: ((msg: ProcessedMessage) => void) | null) => {
+  const onWindowReady = useCallback((handler: ((msg: ProcessedMessage) => void) | null) => {
     onWindowReadyRef.current = handler;
-  };
+  }, []);
 
   return { ...state, setAlerts, upsertAlert, onWindowReady };
 }

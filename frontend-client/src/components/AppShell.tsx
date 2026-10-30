@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Activity, LogOut } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { AuthUser } from "../types";
@@ -7,7 +8,7 @@ import { Button } from "./ui/Button";
 interface Props {
   user: AuthUser;
   onLogout: () => void;
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 export function AppShell({ user, onLogout, children }: Props) {

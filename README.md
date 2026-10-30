@@ -27,6 +27,7 @@ docker compose up --build
 
 | Сервіс | Порт |
 |--------|------|
+| frontend-client | 3000 |
 | core-service | 8080 |
 | ai-dsp-service | 8081 |
 | InfluxDB | 8086 |
@@ -60,6 +61,23 @@ curl -X POST http://localhost:8080/api/telemetry/<patientId>/control \
 ```
 
 STOMP: `ws://localhost:8080/ws` → `/topic/telemetry.<telemetry_token>`
+
+### Frontend (Sprint 3)
+
+Після `docker compose up --build` UI доступний на http://localhost:3000
+(nginx проксіює `/api` і `/ws` на `core-service`).
+
+Локальна розробка SPA:
+
+```bash
+cd frontend-client
+npm install
+npm run dev
+```
+
+http://localhost:5173 → логін демо-лікарем → список пацієнтів → Live Telemetry Studio.
+Керування BPM/AFib на панелі генератора йде через
+`POST /api/telemetry/{patientId}/control`.
 
 ### Локальний запуск ai-dsp без брокера
 

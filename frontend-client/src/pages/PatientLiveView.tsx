@@ -1,0 +1,256 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
+import { acknowledgeAlert, listAlerts } from "../api/alertsApi";
+import { apiErrorMessage } from "../api/http";
+import { getPatient, updateThreshold } from "../api/patientsApi";
+import { sendTelemetryControl } from "../api/telemetryApi";
+import { AlertList } from "../components/AlertList";
+import { AppShell } from "../components/AppShell";
+import {
+  GeneratorControl,
+  type GeneratorState,
+} from "../components/GeneratorControl";
+import { HrvMetrics } from "../components/HrvMetrics";
+import { PatientStatusBadge } from "../components/PatientStatusBadge";
+import { RiskProbabilityChart } from "../components/RiskProbabilityChart";
+import { ValidationTrack } from "../components/ValidationTrack";
+import { WaveformCanvas } from "../components/WaveformCanvas";
+import { Button } from "../components/ui/Button";
+import { useAuth } from "../hooks/useAuth";
+import { useConfusionMatrix } from "../hooks/useConfusionMatrix";
+import { usePatientTelemetry } from "../hooks/usePatientTelemetry";
+import { useI18n } from "../i18n/I18nContext";
+import type { PatientDetail, ProcessedMessage } from "../types";
+
+const defaultGenerator = (threshold: number): GeneratorState => ({
+  mode: "synthetic",
+  bpm: 75,
+  rhythmType: "NORMAL",
+  noiseLevel: 0.05,
+  baselineDrift: false,
+  profile: "normal",
+  threshold,
+  running: false,
+});
+
+export function PatientLiveView() {
+  const { patientId = "" } = useParams();
+  const { user, logout } = useAuth();
+  const { t } = useI18n();
+  const [patient, setPatient] = useState<PatientDetail | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [controlError, setControlError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [ackBusy, setAckBusy] = useState<string | null>(null);
+  const [generator, setGenerator] = useState<GeneratorState>(defaultGenerator(0.7));
+
+  const telemetry = usePatientTelemetry(patient?.telemetryToken);
+  const { counts, matchRate, push, reset } = useConfusionMatrix();
+  const pushRef = useRef(push);
+  pushRef.current = push;
+
+  const setAlerts = telemetry.setAlerts;
+  const upsertAlert = telemetry.upsertAlert;
+  const onWindowReady = telemetry.onWindowReady;
+
+  useEffect(() => {
+    const handler = (msg: ProcessedMessage) => {
+      if (msg.analysis?.window_ready) {
+        pushRef.current(msg.analysis.ground_truth_class, msg.analysis.predicted_class);
+      }
+    };
+    onWindowReady(handler);
+    return () => onWindowReady(null);
+  }, [onWindowReady]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await getPatient(patientId);
+        if (cancelled) return;
+        setPatient(data);
+        setGenerator(defaultGenerator(data.alertThreshold));
+        reset();
+        const alerts = await listAlerts(patientId);
+        if (!cancelled) setAlerts(alerts);
+      } catch (err) {
+        if (!cancelled) setLoadError(apiErrorMessage(err, t("errorGeneric")));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [patientId, reset, setAlerts, t]);
+
+  const applyControl = useCallback(
+    async (command: "START_GENERATOR" | "STOP_GENERATOR" | "UPDATE_GENERATOR" | "SWITCH_MODE") => {
+      if (!patient) return;
+      setBusy(true);
+      setControlError(null);
+      try {
+        await sendTelemetryControl(patient.id, {
+          command,
+          mode: generator.mode,
+          params:
+            generator.mode === "synthetic"
+              ? {
+                  bpm: generator.bpm,
+                  rhythm_type: generator.rhythmType,
+                  noise_level: generator.noiseLevel,
+                  baseline_drift: generator.baselineDrift,
+                }
+              : { profile: generator.profile },
+        });
+        if (command === "START_GENERATOR") {
+          setGenerator((g) => ({ ...g, running: true }));
+        } else if (command === "STOP_GENERATOR") {
+          setGenerator((g) => ({ ...g, running: false }));
+        }
+      } catch (err) {
+        setControlError(apiErrorMessage(err, t("errorGeneric")));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [patient, generator, t],
+  );
+
+  const onThresholdCommit = useCallback(
+    async (threshold: number) => {
+      if (!patient) return;
+      setBusy(true);
+      setControlError(null);
+      try {
+        const updated = await updateThreshold(patient.id, threshold);
+        setPatient(updated);
+        setGenerator((g) => ({ ...g, threshold: updated.alertThreshold }));
+      } catch (err) {
+        setControlError(apiErrorMessage(err, t("errorGeneric")));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [patient, t],
+  );
+
+  const onAck = useCallback(
+    async (alertId: string) => {
+      if (!patient) return;
+      setAckBusy(alertId);
+      try {
+        const updated = await acknowledgeAlert(patient.id, alertId);
+        upsertAlert(updated);
+      } catch (err) {
+        setControlError(apiErrorMessage(err, t("errorGeneric")));
+      } finally {
+        setAckBusy(null);
+      }
+    },
+    [patient, upsertAlert, t],
+  );
+
+  if (!user) return null;
+
+  if (loadError) {
+    return (
+      <AppShell user={user} onLogout={() => void logout()}>
+        <p className="text-sm">{loadError}</p>
+        <Link to="/" className="mt-4 inline-block text-sm text-muted">
+          {t("backToDashboard")}
+        </Link>
+      </AppShell>
+    );
+  }
+
+  if (!patient) {
+    return (
+      <AppShell user={user} onLogout={() => void logout()}>
+        <p className="text-muted">{t("loading")}</p>
+      </AppShell>
+    );
+  }
+
+  return (
+    <AppShell user={user} onLogout={() => void logout()}>
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <Link
+            to="/"
+            className="mb-2 inline-flex items-center gap-1 text-xs text-muted no-underline hover:text-ink"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.5} />
+            {t("backToDashboard")}
+          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-semibold tracking-tight">{patient.fullName}</h1>
+            <PatientStatusBadge status={telemetry.risk?.risk_status} />
+          </div>
+          <p className="text-sm text-muted">{t("liveStudio")}</p>
+        </div>
+        <div className="text-right font-mono text-xs text-muted">
+          <div>
+            {t("connection")}:{" "}
+            <span className="text-ink">
+              {telemetry.connected ? t("wsConnected") : t("wsDisconnected")}
+            </span>
+          </div>
+          <div className="mt-1 max-w-[220px] truncate" title={patient.telemetryToken}>
+            token ···{patient.telemetryToken.slice(-8)}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="space-y-4">
+          <WaveformCanvas raw={telemetry.raw} filtered={telemetry.filtered} />
+          <ValidationTrack
+            groundTruth={telemetry.gtSegments}
+            predicted={telemetry.aiSegments}
+            confusion={counts}
+            matchRate={matchRate}
+            lastGt={telemetry.lastGt}
+            lastPred={telemetry.lastPred}
+          />
+          <div className="grid gap-4 lg:grid-cols-2">
+            <HrvMetrics analysis={telemetry.analysis} risk={telemetry.risk} />
+            <RiskProbabilityChart
+              series={telemetry.pSeries}
+              threshold={telemetry.risk?.threshold ?? generator.threshold}
+            />
+          </div>
+          <AlertList alerts={telemetry.alerts} onAck={onAck} busyId={ackBusy} />
+        </div>
+
+        <div className="space-y-4">
+          <GeneratorControl
+            value={generator}
+            busy={busy}
+            onChange={setGenerator}
+            onStart={() => void applyControl("START_GENERATOR")}
+            onStop={() => void applyControl("STOP_GENERATOR")}
+            onApply={() =>
+              void applyControl(generator.running ? "UPDATE_GENERATOR" : "START_GENERATOR")
+            }
+            onThresholdCommit={(tau) => void onThresholdCommit(tau)}
+          />
+
+          <div className="border border-border bg-surface p-4">
+            <div className="mb-3 text-sm font-medium">SOAP / PDF</div>
+            <div className="flex flex-col gap-2">
+              <Button variant="outline" disabled>
+                {t("soapStub")}
+              </Button>
+              <Button variant="outline" disabled>
+                {t("pdfStub")}
+              </Button>
+            </div>
+          </div>
+
+          {controlError ? <p className="text-sm text-ink">{controlError}</p> : null}
+        </div>
+      </div>
+    </AppShell>
+  );
+}

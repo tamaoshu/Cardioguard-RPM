@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { DatasetProfile, RhythmType, SignalMode } from "../types";
 import { useI18n } from "../i18n/I18nContext";
 import { Button } from "./ui/Button";
@@ -37,6 +37,10 @@ export function GeneratorControl({
 }: Props) {
   const { t } = useI18n();
   const [localTau, setLocalTau] = useState(value.threshold);
+
+  useEffect(() => {
+    setLocalTau(value.threshold);
+  }, [value.threshold]);
 
   return (
     <div className="border border-border bg-surface p-4">

@@ -12,7 +12,13 @@ const Y_MAX = 3;
 
 export function WaveformCanvas({ raw, filtered }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rawRef = useRef(raw);
+  const filteredRef = useRef(filtered);
   const { t } = useI18n();
+  const waitingLabel = t("ecgWaiting");
+
+  rawRef.current = raw;
+  filteredRef.current = filtered;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -25,6 +31,8 @@ export function WaveformCanvas({ raw, filtered }: Props) {
 
     const draw = () => {
       if (!alive) return;
+      const samplesRaw = rawRef.current;
+      const samplesFiltered = filteredRef.current;
       const dpr = window.devicePixelRatio || 1;
       const cssW = Math.max(1, parent.clientWidth);
       const cssH = 320;
@@ -49,7 +57,7 @@ export function WaveformCanvas({ raw, filtered }: Props) {
       const plotH = Math.max(1, h - padT - padB);
       const yRange = Y_MAX - Y_MIN;
       const yAt = (z: number) => padT + ((Y_MAX - z) / yRange) * plotH;
-      const xAt = (t: number) => padL + (t / WINDOW_SECONDS) * plotW;
+      const xAt = (sec: number) => padL + (sec / WINDOW_SECONDS) * plotW;
 
       ctx.fillStyle = "#0A0A0A";
       ctx.fillRect(0, 0, w, h);
@@ -86,8 +94,8 @@ export function WaveformCanvas({ raw, filtered }: Props) {
         ctx.lineWidth = width;
         ctx.beginPath();
         for (let i = start; i < samples.length; i++) {
-          const t = (i - start) / FS;
-          const x = xAt(t);
+          const sec = (i - start) / FS;
+          const x = xAt(sec);
           const y = yAt(Math.max(Y_MIN, Math.min(Y_MAX, samples[i] ?? 0)));
           if (i === start) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
@@ -99,16 +107,16 @@ export function WaveformCanvas({ raw, filtered }: Props) {
       ctx.beginPath();
       ctx.rect(padL, padT, plotW, plotH);
       ctx.clip();
-      paintTrace(raw, "#5C5C5C", 1);
-      paintTrace(filtered, "#FFFFFF", 1.5);
+      paintTrace(samplesRaw, "#5C5C5C", 1);
+      paintTrace(samplesFiltered, "#FFFFFF", 1.5);
       ctx.restore();
 
-      if (filtered.length < 2 && raw.length < 2) {
+      if (samplesFiltered.length < 2 && samplesRaw.length < 2) {
         ctx.fillStyle = "#8A8A8A";
         ctx.font = "14px IBM Plex Sans, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(t("ecgWaiting"), w / 2, h / 2);
+        ctx.fillText(waitingLabel, w / 2, h / 2);
       }
 
       ctx.fillStyle = "#8A8A8A";
@@ -130,7 +138,7 @@ export function WaveformCanvas({ raw, filtered }: Props) {
       alive = false;
       cancelAnimationFrame(raf);
     };
-  }, [raw, filtered, t]);
+  }, [waitingLabel]);
 
   return (
     <div className="w-full border border-border bg-bg">

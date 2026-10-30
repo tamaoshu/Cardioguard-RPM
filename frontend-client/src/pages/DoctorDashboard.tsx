@@ -1,0 +1,162 @@
+import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { Plus } from "lucide-react";
+import { AppShell } from "../components/AppShell";
+import { PatientStatusBadge } from "../components/PatientStatusBadge";
+import { Button } from "../components/ui/Button";
+import { Input } from "../components/ui/Input";
+import { Select } from "../components/ui/Select";
+import { useAuth } from "../hooks/useAuth";
+import { useDashboardLive } from "../hooks/useDashboardLive";
+import { usePatients } from "../hooks/usePatients";
+import { useI18n } from "../i18n/I18nContext";
+import { apiErrorMessage } from "../api/http";
+
+export function DoctorDashboard() {
+  const { user, logout } = useAuth();
+  const { t } = useI18n();
+  const { patients, loading, error, create } = usePatients();
+  const live = useDashboardLive(patients);
+  const [showForm, setShowForm] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const [birthYear, setBirthYear] = useState(1985);
+  const [biologicalSex, setBiologicalSex] = useState("FEMALE");
+  const [medicalHistory, setMedicalHistory] = useState("");
+
+  if (!user) return null;
+
+  async function onCreate(e: FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+    setSaving(true);
+    try {
+      await create({
+        fullName: fullName.trim(),
+        birthYear,
+        biologicalSex,
+        medicalHistory: medicalHistory.trim() || undefined,
+        alertThreshold: 0.7,
+      });
+      setFullName("");
+      setMedicalHistory("");
+      setShowForm(false);
+    } catch (err) {
+      setFormError(apiErrorMessage(err, t("errorGeneric")));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <AppShell user={user} onLogout={() => void logout()}>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">{t("dashboardTitle")}</h1>
+          <p className="text-sm text-muted">{t("dashboardLede")}</p>
+        </div>
+        <Button variant="outline" onClick={() => setShowForm((v) => !v)}>
+          <Plus className="h-4 w-4" strokeWidth={1.5} />
+          {t("addPatient")}
+        </Button>
+      </div>
+
+      {showForm ? (
+        <form
+          onSubmit={onCreate}
+          className="mb-6 grid gap-3 border border-border bg-surface p-4 sm:grid-cols-2"
+        >
+          <label className="space-y-1.5 sm:col-span-2">
+            <span className="text-xs text-muted">{t("fullName")}</span>
+            <Input required value={fullName} onChange={(e) => setFullName(e.target.value)} />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-xs text-muted">{t("birthYear")}</span>
+            <Input
+              type="number"
+              min={1900}
+              max={2100}
+              required
+              value={birthYear}
+              onChange={(e) => setBirthYear(Number(e.target.value))}
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-xs text-muted">{t("biologicalSex")}</span>
+            <Select value={biologicalSex} onChange={(e) => setBiologicalSex(e.target.value)}>
+              <option value="FEMALE">{t("sexFemale")}</option>
+              <option value="MALE">{t("sexMale")}</option>
+              <option value="OTHER">{t("sexOther")}</option>
+            </Select>
+          </label>
+          <label className="space-y-1.5 sm:col-span-2">
+            <span className="text-xs text-muted">{t("medicalHistory")}</span>
+            <Input value={medicalHistory} onChange={(e) => setMedicalHistory(e.target.value)} />
+          </label>
+          {formError ? <p className="text-sm sm:col-span-2">{formError}</p> : null}
+          <div className="flex gap-2 sm:col-span-2">
+            <Button type="submit" disabled={saving}>
+              {saving ? t("saving") : t("create")}
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => setShowForm(false)}>
+              {t("cancel")}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+
+      {loading ? <p className="text-muted">{t("loading")}</p> : null}
+      {error ? <p className="text-sm">{error}</p> : null}
+
+      {!loading && patients.length === 0 ? (
+        <p className="border border-dashed border-border px-4 py-10 text-center text-sm text-muted">
+          {t("noPatients")}
+        </p>
+      ) : (
+        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {patients.map((patient) => {
+            const card = live[patient.id];
+            return (
+              <li key={patient.id} className="border border-border bg-surface p-4">
+                <div className="mb-3 flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-base font-medium">{patient.fullName}</div>
+                    <div className="font-mono text-xs text-muted">
+                      {patient.biologicalSex} · {patient.birthYear}
+                    </div>
+                  </div>
+                  <PatientStatusBadge status={card?.risk} />
+                </div>
+                <div className="mb-4 flex gap-4 font-mono text-sm">
+                  <span>
+                    {t("bpm")}{" "}
+                    <span className="text-ink">
+                      {card?.bpm != null ? card.bpm.toFixed(0) : "—"}
+                    </span>
+                  </span>
+                  <span>
+                    {t("sqi")}{" "}
+                    <span className="text-ink">
+                      {card?.sqi != null ? card.sqi.toFixed(2) : "—"}
+                    </span>
+                  </span>
+                  <span>
+                    {t("threshold")}{" "}
+                    <span className="text-ink">{patient.alertThreshold.toFixed(2)}</span>
+                  </span>
+                </div>
+                <Link
+                  to={`/patients/${patient.id}`}
+                  className="inline-flex border border-border px-3 py-2 text-sm text-ink no-underline hover:border-ink"
+                >
+                  {t("openLive")}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </AppShell>
+  );
+}
