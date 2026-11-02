@@ -75,20 +75,21 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
     if (!telemetryToken) return;
 
     const client = getSharedStompClient();
-    setState((prev) => ({
-      ...prev,
+
+    setState({
       connected: client.isConnected(),
       raw: [],
       filtered: [],
       analysis: null,
       risk: null,
+      alerts: [],
       gtSegments: [],
       aiSegments: [],
       lastGt: null,
       lastPred: null,
       pSeries: [],
       signalSource: null,
-    }));
+    });
 
     const unsubTelemetry = client.subscribe(telemetryDestination(telemetryToken), (body) => {
       try {

@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import type { DatasetProfile, RhythmType, SignalMode } from "../types";
 import { useI18n } from "../i18n/I18nContext";
 import { Button } from "./ui/Button";
@@ -36,11 +35,6 @@ export function GeneratorControl({
   onThresholdCommit,
 }: Props) {
   const { t } = useI18n();
-  const [localTau, setLocalTau] = useState(value.threshold);
-
-  useEffect(() => {
-    setLocalTau(value.threshold);
-  }, [value.threshold]);
 
   return (
     <div className="border border-border bg-surface p-4">
@@ -136,23 +130,17 @@ export function GeneratorControl({
         <label className="block space-y-1.5">
           <div className="flex justify-between text-xs text-muted">
             <span>{t("alertThreshold")}</span>
-            <span className="font-mono text-ink">{localTau.toFixed(2)}</span>
+            <span className="font-mono text-ink">{value.threshold.toFixed(2)}</span>
           </div>
           <Slider
             min={0.2}
             max={0.9}
             step={0.01}
-            value={localTau}
+            value={value.threshold}
             disabled={busy}
-            onChange={(e) => setLocalTau(Number(e.target.value))}
-            onMouseUp={() => {
-              onChange({ ...value, threshold: localTau });
-              onThresholdCommit(localTau);
-            }}
-            onTouchEnd={() => {
-              onChange({ ...value, threshold: localTau });
-              onThresholdCommit(localTau);
-            }}
+            onChange={(e) => onChange({ ...value, threshold: Number(e.target.value) })}
+            onMouseUp={(e) => onThresholdCommit(Number((e.target as HTMLInputElement).value))}
+            onTouchEnd={(e) => onThresholdCommit(Number((e.target as HTMLInputElement).value))}
           />
         </label>
 

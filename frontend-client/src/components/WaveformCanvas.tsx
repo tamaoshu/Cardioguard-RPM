@@ -17,8 +17,10 @@ export function WaveformCanvas({ raw, filtered }: Props) {
   const { t } = useI18n();
   const waitingLabel = t("ecgWaiting");
 
-  rawRef.current = raw;
-  filteredRef.current = filtered;
+  useEffect(() => {
+    rawRef.current = raw;
+    filteredRef.current = filtered;
+  }, [raw, filtered]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

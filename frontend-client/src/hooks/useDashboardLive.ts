@@ -16,10 +16,7 @@ export function useDashboardLive(patients: PatientSummary[]) {
   const [live, setLive] = useState<Record<string, LiveCardState>>({});
 
   useEffect(() => {
-    if (patients.length === 0) {
-      setLive({});
-      return;
-    }
+    if (patients.length === 0) return;
 
     const client = getSharedStompClient();
     const unsubs: Array<() => void> = [];

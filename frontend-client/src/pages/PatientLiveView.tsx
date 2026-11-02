@@ -48,11 +48,14 @@ export function PatientLiveView() {
   const telemetry = usePatientTelemetry(patient?.telemetryToken);
   const { counts, matchRate, push, reset } = useConfusionMatrix();
   const pushRef = useRef(push);
-  pushRef.current = push;
 
   const setAlerts = telemetry.setAlerts;
   const upsertAlert = telemetry.upsertAlert;
   const onWindowReady = telemetry.onWindowReady;
+
+  useEffect(() => {
+    pushRef.current = push;
+  }, [push]);
 
   useEffect(() => {
     const handler = (msg: ProcessedMessage) => {
