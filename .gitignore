@@ -86,6 +86,9 @@ ai-dsp-service/models/*.pth
 # ---------------------------------------------------------------------------
 reports/*_metrics.json
 reports/chapter3_metrics.md
+reports/baseline_test_with_new_model.json
+reports/legacy_test_with_v2_model.json
+reports/*_with_*_model.json
 
 # ---------------------------------------------------------------------------
 # Docker / local runtime leftovers
