@@ -108,3 +108,12 @@ class ControlRequestBody(BaseModel):
     @classmethod
     def _default_params(cls, value: Any) -> Any:
         return value if value is not None else {}
+
+class SoapRequestBody(BaseModel):
+
+    session_metrics: dict[str, Any] = Field(default_factory=dict)
+
+class SoapResponseBody(BaseModel):
+
+    soap_summary_text: str
+    source: Literal["ollama", "fallback"]

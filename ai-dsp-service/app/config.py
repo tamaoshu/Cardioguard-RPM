@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     chunk_interval_ms: int = Field(default=100, alias="CHUNK_INTERVAL_MS")
     kafka_enabled: bool = Field(default=True, alias="KAFKA_ENABLED")
     influx_enabled: bool = Field(default=True, alias="INFLUX_ENABLED")
+    ollama_base_url: str = Field(
+        default="http://localhost:11434",
+        alias="OLLAMA_BASE_URL",
+    )
+    ollama_model: str = Field(default="llama3.2:3b", alias="OLLAMA_MODEL")
+    llm_timeout_s: float = Field(default=45.0, alias="LLM_TIMEOUT_S")
+    llm_enabled: bool = Field(default=True, alias="LLM_ENABLED")
 
 def get_settings() -> Settings:
     return Settings()

@@ -16,8 +16,15 @@ from app.generator import SessionGenerator
 from app.inference_engine import CardioInferenceEngine
 from app.influx_writer import InfluxWriter
 from app.kafka_io import KafkaBridge
+from app.llm_assistant import LlmSoapAssistant
 from app.pipeline import TelemetryPipeline
-from app.schemas import ControlMessage, ControlRequestBody, GeneratorParams
+from app.schemas import (
+    ControlMessage,
+    ControlRequestBody,
+    GeneratorParams,
+    SoapRequestBody,
+    SoapResponseBody,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -73,16 +80,25 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if settings.auto_start_generator:
         await pipeline.start()
 
+    llm = LlmSoapAssistant(
+        base_url=settings.ollama_base_url,
+        model=settings.ollama_model,
+        timeout_s=settings.llm_timeout_s,
+        enabled=settings.llm_enabled,
+    )
+
     app.state.engine = engine
     app.state.pipeline = pipeline
     app.state.kafka = kafka
     app.state.influx = influx
+    app.state.llm = llm
 
     logger.info(
-        "Service ready model=%s kafka=%s influx=%s token=%s",
+        "Service ready model=%s kafka=%s influx=%s llm=%s token=%s",
         engine.model_name,
         kafka is not None,
         influx is not None,
+        settings.ollama_model if settings.llm_enabled else "disabled",
         settings.default_telemetry_token,
     )
     yield
@@ -176,3 +192,16 @@ async def post_control(
         "control": payload,
         "generator": status_snapshot,
     }
+
+@app.post("/llm/soap", response_model=SoapResponseBody)
+async def post_llm_soap(body: SoapRequestBody) -> SoapResponseBody:
+    llm: LlmSoapAssistant = app.state.llm
+    metrics = dict(body.session_metrics or {})
+
+    for banned in ("full_name", "patient_name", "email", "medical_history", "pii"):
+        metrics.pop(banned, None)
+    result = await llm.generate_soap(metrics)
+    return SoapResponseBody(
+        soap_summary_text=result["soap_summary_text"],
+        source=result["source"],  # type: ignore[arg-type]
+    )
