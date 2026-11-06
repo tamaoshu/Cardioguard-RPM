@@ -10,7 +10,10 @@ public record CardioguardProperties(
         Jwt jwt,
         Cors cors,
         Alert alert,
-        Seed seed
+        Seed seed,
+        AiDsp aiDsp,
+        Influx influx,
+        Soap soap
 ) {
     public record Jwt(
             String secret,
@@ -34,5 +37,19 @@ public record CardioguardProperties(
             String patientFullName,
             UUID patientTelemetryToken
     ) {
+    }
+
+    public record AiDsp(String baseUrl, int timeoutMs) {
+    }
+
+    public record Influx(
+            String url,
+            String token,
+            String org,
+            String bucket
+    ) {
+    }
+
+    public record Soap(int defaultSessionMinutes) {
     }
 }
