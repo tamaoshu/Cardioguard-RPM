@@ -116,7 +116,7 @@ public class PdfReportService {
 
     private static BaseFont loadUnicodeBaseFont() {
         try {
-            ClassPathResource resource = new ClassPathResource("fonts/DejaVuSans.ttf");
+            ClassPathResource resource = new ClassPathResource("fonts/ReportSans.ttf");
             if (resource.exists()) {
                 Path tmp = Files.createTempFile("cardioguard-font-", ".ttf");
                 try (InputStream in = resource.getInputStream()) {
