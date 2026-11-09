@@ -4,6 +4,11 @@ import { ArrowLeft } from "lucide-react";
 import { acknowledgeAlert, listAlerts } from "../api/alertsApi";
 import { apiErrorMessage } from "../api/http";
 import { getPatient, updateThreshold } from "../api/patientsApi";
+import {
+  downloadReportPdf,
+  generateSoapReport,
+  type ClinicalReport,
+} from "../api/reportsApi";
 import { sendTelemetryControl } from "../api/telemetryApi";
 import { AlertList } from "../components/AlertList";
 import { AppShell } from "../components/AppShell";
@@ -14,6 +19,7 @@ import {
 import { HrvMetrics } from "../components/HrvMetrics";
 import { PatientStatusBadge } from "../components/PatientStatusBadge";
 import { RiskProbabilityChart } from "../components/RiskProbabilityChart";
+import { SoapReportModal } from "../components/SoapReportModal";
 import { ValidationTrack } from "../components/ValidationTrack";
 import { WaveformCanvas } from "../components/WaveformCanvas";
 import { Button } from "../components/ui/Button";
@@ -44,6 +50,11 @@ export function PatientLiveView() {
   const [busy, setBusy] = useState(false);
   const [ackBusy, setAckBusy] = useState<string | null>(null);
   const [generator, setGenerator] = useState<GeneratorState>(defaultGenerator(0.7));
+  const [soapOpen, setSoapOpen] = useState(false);
+  const [soapBusy, setSoapBusy] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [soapError, setSoapError] = useState<string | null>(null);
+  const [soapReport, setSoapReport] = useState<ClinicalReport | null>(null);
 
   const telemetry = usePatientTelemetry(patient?.telemetryToken);
   const { counts, matchRate, push, reset } = useConfusionMatrix();
@@ -154,6 +165,43 @@ export function PatientLiveView() {
     [patient, upsertAlert, t],
   );
 
+  const onGenerateSoap = useCallback(async () => {
+    if (!patient) return;
+    setSoapOpen(true);
+    setSoapBusy(true);
+    setSoapError(null);
+    try {
+      const report = await generateSoapReport(patient.id, 30);
+      setSoapReport(report);
+    } catch (err) {
+      setSoapReport(null);
+      setSoapError(apiErrorMessage(err, t("errorGeneric")));
+    } finally {
+      setSoapBusy(false);
+    }
+  }, [patient, t]);
+
+  const onDownloadPdf = useCallback(async () => {
+    if (!soapReport) return;
+    setPdfBusy(true);
+    setSoapError(null);
+    try {
+      const blob = await downloadReportPdf(soapReport.id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `cardioguard-report-${soapReport.id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setSoapError(apiErrorMessage(err, t("errorGeneric")));
+    } finally {
+      setPdfBusy(false);
+    }
+  }, [soapReport, t]);
+
   if (!user) return null;
 
   if (loadError) {
@@ -242,11 +290,19 @@ export function PatientLiveView() {
           <div className="border border-border bg-surface p-4">
             <div className="mb-3 text-sm font-medium">SOAP / PDF</div>
             <div className="flex flex-col gap-2">
-              <Button variant="outline" disabled>
-                {t("soapStub")}
+              <Button
+                variant="outline"
+                disabled={soapBusy}
+                onClick={() => void onGenerateSoap()}
+              >
+                {soapBusy ? t("soapGenerating") : t("generateSoap")}
               </Button>
-              <Button variant="outline" disabled>
-                {t("pdfStub")}
+              <Button
+                variant="outline"
+                disabled={!soapReport || pdfBusy}
+                onClick={() => void onDownloadPdf()}
+              >
+                {pdfBusy ? t("saving") : t("exportPdf")}
               </Button>
             </div>
           </div>
@@ -254,6 +310,16 @@ export function PatientLiveView() {
           {controlError ? <p className="text-sm text-ink">{controlError}</p> : null}
         </div>
       </div>
+
+      <SoapReportModal
+        open={soapOpen}
+        report={soapReport}
+        busy={soapBusy}
+        error={soapError}
+        pdfBusy={pdfBusy}
+        onClose={() => setSoapOpen(false)}
+        onDownloadPdf={() => void onDownloadPdf()}
+      />
     </AppShell>
   );
 }
