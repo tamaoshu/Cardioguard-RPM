@@ -30,6 +30,7 @@ docker compose up --build
 | frontend-client | 3000 |
 | core-service | 8080 |
 | ai-dsp-service | 8081 |
+| Ollama (LLM SOAP) | 11434 |
 | InfluxDB | 8086 |
 | Redpanda (Kafka API) | 19092 |
 | PostgreSQL | 5432 |
@@ -38,6 +39,9 @@ Health:
 
 - `GET http://localhost:8080/actuator/health`
 - `GET http://localhost:8081/health`
+
+Перший запуск Ollama може тривати кілька хвилин (`ollama-init` тягне `llama3.2:3b`).
+Якщо модель недоступна, SOAP генерується детермінованим шаблоном з тих самих метрик.
 
 ### Автентифікація та API core-service
 
@@ -78,6 +82,36 @@ npm run dev
 http://localhost:5173 → логін демо-лікарем → список пацієнтів → Live Telemetry Studio.
 Керування BPM/AFib на панелі генератора йде через
 `POST /api/telemetry/{patientId}/control`.
+
+### SOAP / PDF (Sprint 4)
+
+У Live View: «Згенерувати SOAP-висновок» → модальне вікно → «Експортувати PDF-звіт».
+
+```bash
+# згенерувати SOAP (деідентифіковані метрики сесії → ai-dsp /llm/soap → clinical_reports)
+curl -X POST http://localhost:8080/api/patients/<patientId>/reports/soap \
+  -H "Authorization: Bearer <accessToken>" \
+  -H "Content-Type: application/json" \
+  -d '{"sessionMinutes":30}'
+
+# список звітів / PDF
+curl -H "Authorization: Bearer <accessToken>" \
+  http://localhost:8080/api/patients/<patientId>/reports
+curl -H "Authorization: Bearer <accessToken>" \
+  -o report.pdf http://localhost:8080/api/reports/<reportId>/pdf
+```
+
+Змінні: `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `LLM_ENABLED`, `AI_DSP_BASE_URL`,
+`INFLUXDB_*`, `SOAP_SESSION_MINUTES` (див. `.env.example`).
+
+Навантажувальний тест backpressure:
+
+```bash
+python scripts/load_backpressure.py
+```
+
+Артефакти: `reports/backpressure_load.md`, `docs/figures/backpressure_latency.png`,
+чекліст демо — `docs/demo_checklist.md`.
 
 ### Локальний запуск ai-dsp без брокера
 

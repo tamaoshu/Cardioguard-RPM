@@ -3,8 +3,10 @@ package ua.ztu.cardioguard.service;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
@@ -31,17 +33,21 @@ public class AiDspSoapClient {
         headers.setContentType(MediaType.APPLICATION_JSON);
         Map<String, Object> body = Map.of("session_metrics", sessionMetrics);
         try {
-            ResponseEntity<Map> response = restTemplate.postForEntity(
+            ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
                     url,
+                    HttpMethod.POST,
                     new HttpEntity<>(body, headers),
-                    Map.class
+                    new ParameterizedTypeReference<>() {
+                    }
             );
-            Map<?, ?> payload = response.getBody();
+            Map<String, Object> payload = response.getBody();
             if (payload == null || payload.get("soap_summary_text") == null) {
                 throw new IllegalStateException("Empty SOAP response from ai-dsp-service");
             }
             String text = String.valueOf(payload.get("soap_summary_text"));
-            String source = payload.get("source") == null ? "unknown" : String.valueOf(payload.get("source"));
+            String source = payload.get("source") == null
+                    ? "unknown"
+                    : String.valueOf(payload.get("source"));
             return new SoapLlmResult(text, source);
         } catch (Exception ex) {
             log.warn("ai-dsp SOAP call failed: {}", ex.toString());

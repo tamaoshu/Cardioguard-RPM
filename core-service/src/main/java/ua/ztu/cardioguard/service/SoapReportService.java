@@ -1,8 +1,5 @@
 package ua.ztu.cardioguard.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
@@ -34,7 +31,6 @@ public class SoapReportService {
     private final ClinicalReportRepository clinicalReportRepository;
     private final UserRepository userRepository;
     private final CardioguardProperties properties;
-    private final ObjectMapper objectMapper;
 
     public SoapReportService(
             PatientService patientService,
@@ -42,8 +38,7 @@ public class SoapReportService {
             AiDspSoapClient aiDspSoapClient,
             ClinicalReportRepository clinicalReportRepository,
             UserRepository userRepository,
-            CardioguardProperties properties,
-            ObjectMapper objectMapper
+            CardioguardProperties properties
     ) {
         this.patientService = patientService;
         this.sessionMetricsAggregator = sessionMetricsAggregator;
@@ -51,7 +46,6 @@ public class SoapReportService {
         this.clinicalReportRepository = clinicalReportRepository;
         this.userRepository = userRepository;
         this.properties = properties;
-        this.objectMapper = objectMapper;
     }
 
     @Transactional
@@ -84,7 +78,7 @@ public class SoapReportService {
         report.setPatient(patient);
         report.setDoctor(doctor);
         report.setSoapSummaryText(llm.soapSummaryText());
-        report.setSessionMetricsJson(toJson(metrics));
+        report.setSessionMetricsJson(metrics);
         report.setCreatedAt(OffsetDateTime.now(ZoneOffset.UTC));
         ClinicalReport saved = clinicalReportRepository.save(report);
         return toResponse(saved, llm.source());
@@ -117,12 +111,15 @@ public class SoapReportService {
     }
 
     private ReportResponse toResponse(ClinicalReport report, String llmSource) {
+        Map<String, Object> metrics = report.getSessionMetricsJson() == null
+                ? Map.of()
+                : report.getSessionMetricsJson();
         return new ReportResponse(
                 report.getId(),
                 report.getPatient().getId(),
                 report.getDoctor().getId(),
                 report.getSoapSummaryText(),
-                fromJson(report.getSessionMetricsJson()),
+                metrics,
                 llmSource,
                 report.getCreatedAt()
         );
@@ -137,25 +134,11 @@ public class SoapReportService {
         return copy;
     }
 
-    private String toJson(Map<String, Object> metrics) {
-        try {
-            return objectMapper.writeValueAsString(metrics);
-        } catch (JsonProcessingException ex) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Cannot serialize metrics");
-        }
-    }
-
-    private Map<String, Object> fromJson(String json) {
-        try {
-            return objectMapper.readValue(json, new TypeReference<>() {
-            });
-        } catch (Exception ex) {
-            return Map.of();
-        }
-    }
-
     private String extractSource(ClinicalReport report) {
-        Object source = fromJson(report.getSessionMetricsJson()).get("llm_source");
-        return source == null ? "unknown" : String.valueOf(source);
+        Map<String, Object> metrics = report.getSessionMetricsJson();
+        if (metrics == null || metrics.get("llm_source") == null) {
+            return "unknown";
+        }
+        return String.valueOf(metrics.get("llm_source"));
     }
 }

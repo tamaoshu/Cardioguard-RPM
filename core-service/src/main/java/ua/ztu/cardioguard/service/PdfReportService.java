@@ -1,7 +1,5 @@
 package ua.ztu.cardioguard.service;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lowagie.text.Document;
 import com.lowagie.text.DocumentException;
 import com.lowagie.text.Font;
@@ -35,15 +33,13 @@ public class PdfReportService {
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss 'UTC'").withZone(ZoneOffset.UTC);
 
     private final SoapReportService soapReportService;
-    private final ObjectMapper objectMapper;
     private final Font titleFont;
     private final Font headingFont;
     private final Font bodyFont;
     private final Font monoFont;
 
-    public PdfReportService(SoapReportService soapReportService, ObjectMapper objectMapper) {
+    public PdfReportService(SoapReportService soapReportService) {
         this.soapReportService = soapReportService;
-        this.objectMapper = objectMapper;
         BaseFont base = loadUnicodeBaseFont();
         this.titleFont = new Font(base, 16, Font.BOLD);
         this.headingFont = new Font(base, 12, Font.BOLD);
@@ -86,7 +82,9 @@ public class PdfReportService {
         document.add(new Paragraph(" "));
 
         document.add(new Paragraph("Метрики сесії", headingFont));
-        Map<String, Object> metrics = parseMetrics(report.getSessionMetricsJson());
+        Map<String, Object> metrics = report.getSessionMetricsJson() == null
+                ? Map.of()
+                : report.getSessionMetricsJson();
         for (Map.Entry<String, Object> entry : metrics.entrySet()) {
             if ("telemetry_token".equals(entry.getKey())) {
                 continue;
@@ -123,7 +121,11 @@ public class PdfReportService {
                     Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
                 }
                 tmp.toFile().deleteOnExit();
-                return BaseFont.createFont(tmp.toAbsolutePath().toString(), BaseFont.IDENTITY_H, BaseFont.EMBEDDED);
+                return BaseFont.createFont(
+                        tmp.toAbsolutePath().toString(),
+                        BaseFont.IDENTITY_H,
+                        BaseFont.EMBEDDED
+                );
             }
         } catch (Exception ignored) {
 
@@ -132,15 +134,6 @@ public class PdfReportService {
             return BaseFont.createFont(BaseFont.HELVETICA, BaseFont.WINANSI, BaseFont.NOT_EMBEDDED);
         } catch (Exception ex) {
             return FontFactory.getFont(FontFactory.HELVETICA).getBaseFont();
-        }
-    }
-
-    private Map<String, Object> parseMetrics(String json) {
-        try {
-            return objectMapper.readValue(json, new TypeReference<>() {
-            });
-        } catch (Exception ex) {
-            return Map.of();
         }
     }
 }

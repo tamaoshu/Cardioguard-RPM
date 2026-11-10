@@ -10,6 +10,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.OffsetDateTime;
+import java.util.Map;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -35,7 +36,7 @@ public class ClinicalReport {
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "session_metrics_json", nullable = false, columnDefinition = "jsonb")
-    private String sessionMetricsJson;
+    private Map<String, Object> sessionMetricsJson;
 
     @Column(name = "created_at")
     private OffsetDateTime createdAt;
@@ -72,11 +73,11 @@ public class ClinicalReport {
         this.soapSummaryText = soapSummaryText;
     }
 
-    public String getSessionMetricsJson() {
+    public Map<String, Object> getSessionMetricsJson() {
         return sessionMetricsJson;
     }
 
-    public void setSessionMetricsJson(String sessionMetricsJson) {
+    public void setSessionMetricsJson(Map<String, Object> sessionMetricsJson) {
         this.sessionMetricsJson = sessionMetricsJson;
     }
 
