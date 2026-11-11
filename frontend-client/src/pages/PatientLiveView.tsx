@@ -254,7 +254,7 @@ export function PatientLiveView() {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <WaveformCanvas raw={telemetry.raw} filtered={telemetry.filtered} />
           <ValidationTrack
             groundTruth={telemetry.gtSegments}
@@ -264,7 +264,7 @@ export function PatientLiveView() {
             lastGt={telemetry.lastGt}
             lastPred={telemetry.lastPred}
           />
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid min-w-0 gap-4 lg:grid-cols-2">
             <HrvMetrics analysis={telemetry.analysis} risk={telemetry.risk} />
             <RiskProbabilityChart
               series={telemetry.pSeries}

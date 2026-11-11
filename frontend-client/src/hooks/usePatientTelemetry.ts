@@ -97,12 +97,14 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
         setState((prev) => {
           const analysis = msg.analysis ?? null;
           const windowReady = Boolean(analysis?.window_ready);
+
+          const latchedAnalysis = windowReady ? analysis : prev.analysis;
           return {
             ...prev,
             connected: true,
             raw: pushRing(prev.raw, msg.waveform_chunk?.raw),
             filtered: pushRing(prev.filtered, msg.waveform_chunk?.filtered),
-            analysis: analysis ?? prev.analysis,
+            analysis: latchedAnalysis,
             signalSource: msg.signal_source ?? prev.signalSource,
             lastGt: windowReady ? analysis?.ground_truth_class ?? prev.lastGt : prev.lastGt,
             lastPred: windowReady ? analysis?.predicted_class ?? prev.lastPred : prev.lastPred,

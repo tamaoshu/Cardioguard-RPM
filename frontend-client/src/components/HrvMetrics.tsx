@@ -28,12 +28,12 @@ export function HrvMetrics({ analysis, risk }: Props) {
   const { t } = useI18n();
 
   return (
-    <div className="border border-border bg-surface p-4">
+    <div className="min-w-0 border border-border bg-surface p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h3 className="text-sm font-medium">{t("hrvPanel")}</h3>
         <PatientStatusBadge status={risk?.risk_status} />
       </div>
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Metric label="BPM" value={fmt(analysis?.hr_bpm, 0)} />
         <Metric label="SDNN" value={fmt(analysis?.sdnn_ms)} unit="ms" />
         <Metric label="RMSSD" value={fmt(analysis?.rmssd_ms)} unit="ms" />

@@ -2,95 +2,248 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 import httpx
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = (
-    "Ти клінічний асистент системи дистанційного моніторингу CardioGuard-RPM. "
-    "Сформуй структурований висновок українською мовою за стандартом SOAP "
-    "(Subjective / Objective / Assessment / Plan). "
-    "Використовуй лише надані числові метрики сесії. "
-    "Не вигадуй ПІБ, діагнози поза метриками й не згадуй ідентифікатори пацієнта. "
-    "Відповідь строго у форматі:\n"
-    "S (Subjective):\n...\n"
-    "O (Objective):\n...\n"
-    "A (Assessment):\n...\n"
-    "P (Plan):\n..."
+CLASS_UA: dict[str, str] = {
+    "NORMAL": "нормальний ритм (клас моделі)",
+    "ARRHYTHMIA": "аритмія (клас моделі)",
+    "AFIB": "аритмія / AFib (клас моделі)",
+    "NOISE": "шум / низька якість сигналу (клас моделі)",
+    "UNRELIABLE_NOISE": "недостовірний сигнал / шум (клас моделі)",
+    "UNKNOWN": "невизначено",
+    "CRITICAL": "критична тривога (клас моделі)",
+}
+
+FORBIDDEN_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"не\s+повідомляв", re.IGNORECASE),
+    re.compile(r"скарж", re.IGNORECASE),
+    re.compile(r"біль\s+у\s+груд", re.IGNORECASE),
+    re.compile(r"дискомфорт", re.IGNORECASE),
+    re.compile(r"поставлен[оа]\s+діагноз", re.IGNORECASE),
+    re.compile(r"підтверджено\s+діагноз", re.IGNORECASE),
+    re.compile(r"забезпечити\s+(її\s+)?лікування", re.IGNORECASE),
+    re.compile(r"КСІ", re.IGNORECASE),
+    re.compile(r"АРРХТМ", re.IGNORECASE),
+    re.compile(r"інтервал(?:ьна)?\s+(?:між\s+серцевими|довжина)", re.IGNORECASE),
 )
 
-def _fmt(value: Any, digits: int = 1) -> str:
-    try:
-        return f"{float(value):.{digits}f}"
-    except (TypeError, ValueError):
-        return "н/д"
+SYSTEM_PROMPT = """Ти клінічний асистент системи дистанційного моніторингу CardioGuard-RPM.
+Сформуй структурований висновок українською мовою за стандартом SOAP.
+
+ЖОРСТКІ ПРАВИЛА:
+1. Використовуй ЛИШЕ факти з блоку «Факти сесії». Не вигадуй скарги, анамнез, ліки, ПІБ.
+2. У S (Subjective) обовʼязково вкажи, що субʼєктивних даних з опитування немає —
+   доступна лише телеметрія / стенд випробувань класифікатора.
+3. У O (Objective) перелічи метрики з правильними назвами:
+   ЧСС (BPM), SDNN (мс), RMSSD (мс), SQI (0–1). Не перекладай SDNN як «інтервал між імпульсами».
+4. «Вікна класу аритмія (ШІ)» — це кількість 10-секундних вікон класифікатора, НЕ клінічні напади.
+5. У A (Assessment) НЕ став клінічний діагноз. Формулюй: «за даними ШІ-класифікатора… потребує верифікації лікарем».
+6. У P (Plan) рекомендуй лише дії стенду: перегляд Ground Truth vs AI, підтвердження/відхилення тривог,
+   перевірка шуму/SQI, коригування порогу τ, повторний запис. Не призначай лікування.
+7. Числа копіюй точно з фактів (допускається формат 73.3 або 73,3).
+8. Не згадуй telemetry_token, UUID, email, ПІБ.
+
+Формат відповіді (строго):
+S (Subjective):
+...
+
+O (Objective):
+...
+
+A (Assessment):
+...
+
+P (Plan):
+...
+Map model class labels to Ukrainian glossary phrases."""
+    key = str(raw or "UNKNOWN").strip().upper()
+    if key in CLASS_UA:
+        return CLASS_UA[key]
+    for known, label in CLASS_UA.items():
+        if known in key:
+            return label
+    return f"{key} (клас моделі)"
+
+def normalize_session_facts(metrics: dict[str, Any]) -> dict[str, Any]:
+    duration_min = _as_float(metrics.get("session_duration_min", 0.0))
+    observed = metrics.get("observed_span_min")
+    observed_min = _as_float(observed, duration_min) if observed is not None else duration_min
+    return {
+        "session_duration_min": round(duration_min, 1),
+        "observed_span_min": round(observed_min, 2),
+        "window_count": _as_int(metrics.get("window_count", 0)),
+        "hr_bpm_mean": round(_as_float(metrics.get("hr_bpm_mean")), 1),
+        "hr_bpm_min": round(_as_float(metrics.get("hr_bpm_min")), 1),
+        "hr_bpm_max": round(_as_float(metrics.get("hr_bpm_max")), 1),
+        "sdnn_ms_mean": round(_as_float(metrics.get("sdnn_ms_mean")), 1),
+        "rmssd_ms_mean": round(_as_float(metrics.get("rmssd_ms_mean")), 1),
+        "sqi_mean": round(_as_float(metrics.get("sqi_mean")), 2),
+        "arrhythmia_window_count": _as_int(metrics.get("arrhythmia_episode_count", 0)),
+        "noise_window_count": _as_int(metrics.get("noise_episode_count", 0)),
+        "persisted_alert_count": _as_int(metrics.get("persisted_alert_count", 0)),
+        "dominant_class_raw": str(metrics.get("dominant_class", "UNKNOWN")),
+        "dominant_class_ua": map_class_ua(metrics.get("dominant_class", "UNKNOWN")),
+        "metrics_source": str(metrics.get("metrics_source", "unknown")),
+    }
+
+def facts_prompt_block(facts: dict[str, Any]) -> str:
+    return (
+        "Факти сесії (єдине дозволене джерело чисел):\n"
+        f"- Тривалість вікна агрегації: {facts['session_duration_min']} хв\n"
+        f"- Спостережуваний інтервал даних: {facts['observed_span_min']} хв\n"
+        f"- Кількість вікон аналізу (10 с): {facts['window_count']}\n"
+        f"- ЧСС (BPM): середнє {facts['hr_bpm_mean']}, мін {facts['hr_bpm_min']}, "
+        f"макс {facts['hr_bpm_max']}\n"
+        f"- SDNN: {facts['sdnn_ms_mean']} мс (варіабельність RR, не «інтервал між ударами»)\n"
+        f"- RMSSD: {facts['rmssd_ms_mean']} мс\n"
+        f"- SQI: {facts['sqi_mean']} (якість сигналу, 0–1; не «КСІ»)\n"
+        f"- Вікна класу аритмія (ШІ): {facts['arrhythmia_window_count']} "
+        f"(це кількість класифікованих вікон, не клінічні напади)\n"
+        f"- Вікна класу шум / UNRELIABLE (ШІ): {facts['noise_window_count']}\n"
+        f"- Збережені клінічні тривоги в БД: {facts['persisted_alert_count']}\n"
+        f"- Домінуючий клас моделі: {facts['dominant_class_ua']} "
+        f"[{facts['dominant_class_raw']}]\n"
+        f"- Джерело агрегації: {facts['metrics_source']}\n"
+    )
 
 def build_fallback_soap(metrics: dict[str, Any]) -> str:
-    duration_min = _fmt(metrics.get("session_duration_min", 0), 1)
-    bpm_mean = _fmt(metrics.get("hr_bpm_mean"), 1)
-    bpm_min = _fmt(metrics.get("hr_bpm_min"), 1)
-    bpm_max = _fmt(metrics.get("hr_bpm_max"), 1)
-    sdnn = _fmt(metrics.get("sdnn_ms_mean"), 1)
-    rmssd = _fmt(metrics.get("rmssd_ms_mean"), 1)
-    sqi = _fmt(metrics.get("sqi_mean"), 2)
-    arrhythmia_n = int(metrics.get("arrhythmia_episode_count", 0) or 0)
-    noise_n = int(metrics.get("noise_episode_count", 0) or 0)
-    windows = int(metrics.get("window_count", 0) or 0)
-    dominant = str(metrics.get("dominant_class", "UNKNOWN"))
+    facts = normalize_session_facts(metrics)
+    duration = _fmt(facts["session_duration_min"], 1)
+    bpm_mean = _fmt(facts["hr_bpm_mean"], 1)
+    bpm_min = _fmt(facts["hr_bpm_min"], 1)
+    bpm_max = _fmt(facts["hr_bpm_max"], 1)
+    sdnn = _fmt(facts["sdnn_ms_mean"], 1)
+    rmssd = _fmt(facts["rmssd_ms_mean"], 1)
+    sqi = _fmt(facts["sqi_mean"], 2)
+    arr_n = int(facts["arrhythmia_window_count"])
+    noise_n = int(facts["noise_window_count"])
+    windows = int(facts["window_count"])
+    dominant = str(facts["dominant_class_ua"])
 
-    if arrhythmia_n > 0:
-        subjective = (
-            f"Сесія дистанційного моніторингу тривалістю {duration_min} хв. "
-            f"Зафіксовано {arrhythmia_n} епізод(ів) з імовірністю аритмії за даними ШІ-класифікатора."
-        )
+    subjective = (
+        f"Субʼєктивні дані з опитування пацієнта відсутні. "
+        f"Доступна лише телеметрія сесії дистанційного моніторингу / стенду випробувань "
+        f"(вікно агрегації {duration} хв)."
+    )
+
+    objective = (
+        f"- Вікон аналізу (10 с): {windows}\n"
+        f"- ЧСС (BPM): середнє {bpm_mean}, мін {bpm_min}, макс {bpm_max}\n"
+        f"- SDNN: {sdnn} мс; RMSSD: {rmssd} мс\n"
+        f"- SQI: {sqi}\n"
+        f"- Вікна класу аритмія (ШІ): {arr_n}\n"
+        f"- Вікна класу шум/UNRELIABLE (ШІ): {noise_n}\n"
+        f"- Домінуючий клас моделі: {dominant}"
+    )
+
+    if arr_n > 0:
         assessment = (
-            f"Домінуючий клас моделі: {dominant}. "
-            f"Кількість аритмічних епізодів ({arrhythmia_n}) потребує клінічної верифікації лікарем. "
-            "Автоматичний висновок не є остаточним діагнозом."
+            f"За даними ШІ-класифікатора домінує клас «{dominant}»; "
+            f"зафіксовано {arr_n} вікон з міткою аритмії. "
+            "Це автоматична класифікація 10-секундних вікон, а не клінічний діагноз; "
+            "потрібна верифікація лікарем (стрічка Ground Truth vs AI, тривоги)."
         )
         plan = (
-            "Рекомендовано переглянути стрічку Ground Truth vs AI, підтвердити або відхилити тривоги, "
-            "за потреби повторити запис у спокійному стані та скоригувати поріг τ."
+            "- Переглянути ValidationTrack (Ground Truth vs AI) та матрицю помилок.\n"
+            "- Підтвердити або відхилити клінічні тривоги в журналі.\n"
+            "- Оцінити вклад шуму/SQI; за потреби зменшити рівень шуму генератора "
+            "або повторити запис.\n"
+            "- За потреби скоригувати поріг чутливості τ і експортувати PDF-звіт."
         )
     else:
-        subjective = (
-            f"Сесія моніторингу {duration_min} хв без критичних аритмічних епізодів "
-            "за даними автоматичної класифікації."
-        )
         assessment = (
-            f"Домінуючий клас: {dominant}. Ознак стійкої аритмії в агрегованих метриках не виявлено. "
-            "Потрібна клінічна інтерпретація лікаря."
+            f"За даними ШІ-класифікатора домінує клас «{dominant}»; "
+            "критичних вікон аритмії в агрегаті не зафіксовано. "
+            "Автоматичний висновок не замінює клінічну оцінку лікаря."
         )
         plan = (
-            "Продовжити плановий моніторинг; за появи симптомів ініціювати повторну сесію "
-            "та експорт PDF-звіту до історії спостереження."
+            "- Продовжити плановий моніторинг на стенді.\n"
+            "- За появи PRE_ALERT/CRITICAL — перевірити GT vs AI та SQI.\n"
+            "- За потреби експортувати PDF-звіт до історії спостереження."
         )
 
     return (
         "S (Subjective):\n"
         f"{subjective}\n\n"
         "O (Objective):\n"
-        f"- Вікон аналізу: {windows}\n"
-        f"- HR (BPM): середнє {bpm_mean}, мін {bpm_min}, макс {bpm_max}\n"
-        f"- SDNN: {sdnn} мс; RMSSD: {rmssd} мс\n"
-        f"- Середній SQI: {sqi}\n"
-        f"- Епізоди аритмії (ШІ): {arrhythmia_n}; шум/UNRELIABLE: {noise_n}\n\n"
+        f"{objective}\n\n"
         "A (Assessment):\n"
         f"{assessment}\n\n"
         "P (Plan):\n"
         f"{plan}"
     )
 
-def _normalize_soap(text: str, metrics: dict[str, Any]) -> str:
+def _number_variants(value: float, digits: int) -> set[str]:
+    rounded = round(float(value), digits)
+    plain = f"{rounded:.{digits}f}"
+    variants = {plain, plain.replace(".", ",")}
+    if digits > 0 and plain.endswith("0"):
+        short = plain.rstrip("0").rstrip(".")
+        if short:
+            variants.add(short)
+            variants.add(short.replace(".", ","))
+    as_int = int(round(rounded))
+    if abs(rounded - as_int) < 10 ** (-digits):
+        variants.add(str(as_int))
+    return variants
+
+def _text_contains_any_number(text: str, value: float, digits: int) -> bool:
+    for token in _number_variants(value, digits):
+        if token and token in text:
+            return True
+    return False
+
+def validate_soap_text(text: str, facts: dict[str, Any]) -> list[str]:
+    problems: list[str] = []
     cleaned = text.strip()
-    if "S (Subjective)" in cleaned and "O (Objective)" in cleaned:
-        return cleaned
-    if "Subjective" in cleaned and "Objective" in cleaned:
-        return cleaned
-    logger.warning("LLM response missing SOAP sections; using fallback")
-    return build_fallback_soap(metrics)
+    if "S (Subjective)" not in cleaned and "Subjective" not in cleaned:
+        problems.append("missing_S")
+    if "O (Objective)" not in cleaned and "Objective" not in cleaned:
+        problems.append("missing_O")
+    if "A (Assessment)" not in cleaned and "Assessment" not in cleaned:
+        problems.append("missing_A")
+    if "P (Plan)" not in cleaned and "Plan" not in cleaned:
+        problems.append("missing_P")
+
+    for pattern in FORBIDDEN_PATTERNS:
+        if pattern.search(cleaned):
+            problems.append(f"forbidden:{pattern.pattern}")
+
+    lower = cleaned.lower()
+    if "субʼєктивн" not in lower and "суб'єктивн" not in lower and "опитуван" not in lower:
+
+        if "телеметр" not in lower and "стенд" not in lower:
+            problems.append("subjective_not_grounded")
+
+    required_checks: list[tuple[str, float, int]] = [
+        ("hr_bpm_mean", float(facts["hr_bpm_mean"]), 1),
+        ("sdnn_ms_mean", float(facts["sdnn_ms_mean"]), 1),
+        ("sqi_mean", float(facts["sqi_mean"]), 2),
+    ]
+    for name, value, digits in required_checks:
+        if value == 0.0 and name != "sqi_mean":
+            continue
+        if not _text_contains_any_number(cleaned, value, digits):
+            problems.append(f"missing_number:{name}")
+
+    arr_n = int(facts["arrhythmia_window_count"])
+    if arr_n > 0 and str(arr_n) not in cleaned:
+        problems.append("missing_number:arrhythmia_window_count")
+
+    return problems
+
+def finalize_soap_text(text: str, metrics: dict[str, Any]) -> tuple[str, str]:
+    facts = normalize_session_facts(metrics)
+    problems = validate_soap_text(text, facts)
+    if problems:
+        logger.warning("SOAP rejected (%s); using fallback", ", ".join(problems[:6]))
+        return build_fallback_soap(metrics), "fallback"
+    return text.strip(), "ollama"
 
 class LlmSoapAssistant:
 
@@ -107,26 +260,30 @@ class LlmSoapAssistant:
         self.enabled = enabled
 
     def _user_prompt(self, metrics: dict[str, Any]) -> str:
+        facts = normalize_session_facts(metrics)
         return (
-            "Агреговані деідентифіковані метрики сесії (JSON-подібні поля):\n"
-            f"{metrics}\n\n"
-            "Сформуй SOAP українською."
+            f"{facts_prompt_block(facts)}\n"
+            "Сформуй SOAP українською строго за правилами system-повідомлення."
         )
 
     async def generate_soap(self, metrics: dict[str, Any]) -> dict[str, Any]:
+        safe_metrics = dict(metrics or {})
+        for banned in ("full_name", "patient_name", "email", "medical_history", "pii"):
+            safe_metrics.pop(banned, None)
+
         if not self.enabled:
             return {
-                "soap_summary_text": build_fallback_soap(metrics),
+                "soap_summary_text": build_fallback_soap(safe_metrics),
                 "source": "fallback",
             }
 
         url = f"{self.base_url}/v1/chat/completions"
         payload = {
             "model": self.model,
-            "temperature": 0.2,
+            "temperature": 0.1,
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": self._user_prompt(metrics)},
+                {"role": "user", "content": self._user_prompt(safe_metrics)},
             ],
         }
         try:
@@ -141,13 +298,11 @@ class LlmSoapAssistant:
             )
             if not isinstance(content, str) or not content.strip():
                 raise ValueError("empty LLM content")
-            return {
-                "soap_summary_text": _normalize_soap(content, metrics),
-                "source": "ollama",
-            }
+            soap, source = finalize_soap_text(content, safe_metrics)
+            return {"soap_summary_text": soap, "source": source}
         except Exception as exc:  # noqa: BLE001 — demo must not fail on LLM outage
             logger.warning("Ollama SOAP unavailable (%s); using fallback", exc)
             return {
-                "soap_summary_text": build_fallback_soap(metrics),
+                "soap_summary_text": build_fallback_soap(safe_metrics),
                 "source": "fallback",
             }
