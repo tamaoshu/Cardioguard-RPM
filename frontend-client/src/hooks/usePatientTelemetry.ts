@@ -181,9 +181,25 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
     }));
   }, []);
 
+  const clearSessionUi = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      raw: [],
+      filtered: [],
+      analysis: null,
+      risk: null,
+      alerts: [],
+      gtSegments: [],
+      aiSegments: [],
+      lastGt: null,
+      lastPred: null,
+      pSeries: [],
+    }));
+  }, []);
+
   const onWindowReady = useCallback((handler: ((msg: ProcessedMessage) => void) | null) => {
     onWindowReadyRef.current = handler;
   }, []);
 
-  return { ...state, setAlerts, upsertAlert, onWindowReady };
+  return { ...state, setAlerts, upsertAlert, clearSessionUi, onWindowReady };
 }

@@ -69,6 +69,10 @@ public class AlertService {
                 .toList();
     }
 
+    public void resetConsecutiveCritical(UUID telemetryToken) {
+        consecutiveCritical.remove(telemetryToken);
+    }
+
     @Transactional
     @Auditable(action = "ACK_ALERT", targetParam = "alertId")
     public AlertResponse acknowledge(UUID patientId, UUID alertId, UserPrincipal principal) {

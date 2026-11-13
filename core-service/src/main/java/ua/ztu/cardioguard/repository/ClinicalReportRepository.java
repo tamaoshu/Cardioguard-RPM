@@ -11,4 +11,6 @@ public interface ClinicalReportRepository extends JpaRepository<ClinicalReport, 
     List<ClinicalReport> findByPatientIdOrderByCreatedAtDesc(UUID patientId);
 
     Optional<ClinicalReport> findByIdAndPatientId(UUID id, UUID patientId);
+
+    long deleteByPatientId(UUID patientId);
 }

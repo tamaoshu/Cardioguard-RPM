@@ -17,4 +17,6 @@ public interface ClinicalAlertRepository extends JpaRepository<ClinicalAlert, UU
     );
 
     Optional<ClinicalAlert> findByIdAndPatientId(UUID id, UUID patientId);
+
+    long deleteByPatientId(UUID patientId);
 }

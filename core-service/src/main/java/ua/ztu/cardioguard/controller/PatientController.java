@@ -2,8 +2,10 @@ package ua.ztu.cardioguard.controller;
 
 import jakarta.validation.Valid;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -16,6 +18,7 @@ import ua.ztu.cardioguard.dto.PatientDtos.PatientResponse;
 import ua.ztu.cardioguard.dto.PatientDtos.PatientSummaryResponse;
 import ua.ztu.cardioguard.dto.PatientDtos.UpdateThresholdRequest;
 import ua.ztu.cardioguard.security.UserPrincipal;
+import ua.ztu.cardioguard.service.DemoPatientResetService;
 import ua.ztu.cardioguard.service.PatientService;
 
 @RestController
@@ -23,9 +26,14 @@ import ua.ztu.cardioguard.service.PatientService;
 public class PatientController {
 
     private final PatientService patientService;
+    private final DemoPatientResetService demoPatientResetService;
 
-    public PatientController(PatientService patientService) {
+    public PatientController(
+            PatientService patientService,
+            DemoPatientResetService demoPatientResetService
+    ) {
         this.patientService = patientService;
+        this.demoPatientResetService = demoPatientResetService;
     }
 
     @GetMapping
@@ -56,5 +64,13 @@ public class PatientController {
             @AuthenticationPrincipal UserPrincipal principal
     ) {
         return patientService.updateThreshold(patientId, request, principal);
+    }
+
+    @DeleteMapping("/{patientId}/demo-records")
+    public Map<String, Object> clearDemoRecords(
+            @PathVariable UUID patientId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        return demoPatientResetService.clearDemoRecords(patientId, principal);
     }
 }
