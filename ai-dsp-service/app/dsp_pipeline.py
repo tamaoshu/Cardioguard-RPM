@@ -188,7 +188,6 @@ class ECGRingBuffer:
         self._samples_since_inference: int = 0
         self._lock: asyncio.Lock = asyncio.Lock()
         self._sos: np.ndarray = design_bandpass_sos(fs=FS)
-        self._last_filtered_tail: np.ndarray = np.zeros(0, dtype=np.float64)
 
     @property
     def capacity(self) -> int:
@@ -228,17 +227,33 @@ class ECGRingBuffer:
 
     async def filter_chunk_preview(self, raw_chunk: Sequence[float]) -> list[float]:
         chunk = np.asarray(list(raw_chunk), dtype=np.float64)
+        if chunk.ndim != 1:
+            raise ValueError(f"raw_chunk must be 1-D, got shape {chunk.shape}")
+        n = int(chunk.size)
+        if n == 0:
+            raise ValueError("raw_chunk must be non-empty")
+
         async with self._lock:
-            tail = self._last_filtered_tail
-        if tail.size >= chunk.size:
-            return [float(x) for x in tail[-chunk.size :].tolist()]
-        if chunk.size >= 15:
-            try:
-                filtered = bandpass_filter(chunk, fs=FS, sos=self._sos)
-                return [float(x) for x in filtered.tolist()]
-            except ValueError:
-                pass
-        return [float(x) for x in chunk.tolist()]
+            if len(self._buf) == 0:
+                return [0.0] * n
+            raw = np.asarray(self._buf, dtype=np.float64)
+            sos = self._sos
+
+        if raw.size < 15:
+            return [float(x) for x in chunk.tolist()]
+
+        context_len = min(int(raw.size), max(n + TRANSIENT_SAMPLES, n))
+        context = raw[-context_len:]
+        try:
+            filtered = bandpass_filter(context, fs=FS, sos=sos)
+        except ValueError:
+            return [float(x) for x in chunk.tolist()]
+
+        if filtered.size < n:
+            pad = np.zeros(n - int(filtered.size), dtype=np.float64)
+            out = np.concatenate([pad, filtered])
+            return [float(x) for x in out.tolist()]
+        return [float(x) for x in filtered[-n:].tolist()]
 
     async def get_window_result(self) -> WindowResult:
         async with self._lock:
@@ -254,9 +269,6 @@ class ECGRingBuffer:
             raise RuntimeError(
                 f"Expected trailing window of {WINDOW_SAMPLES}, got {window.shape[0]}"
             )
-
-        async with self._lock:
-            self._last_filtered_tail = window.copy()
 
         sqi = compute_sqi(window)
         normalized = zscore_normalize(window).astype(np.float32)

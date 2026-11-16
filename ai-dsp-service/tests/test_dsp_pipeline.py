@@ -29,6 +29,26 @@ async def test_ring_buffer_produces_window() -> None:
     assert 0.0 <= result.sqi <= 1.0
     assert result.metrics.heart_rate_bpm >= 0.0
 
+@pytest.mark.asyncio
+async def test_filter_chunk_preview_tracks_live_raw() -> None:
+    buf = ECGRingBuffer()
+    engine = SyntheticSignalEngine(
+        params=SyntheticParams(bpm=75, rhythm_type="normal", noise_level=0.02)
+    )
+    previews: list[np.ndarray] = []
+    for _ in range(50):
+        batch = engine.generate_batch(10)
+        raw = batch.samples.tolist()
+        await buf.append_samples(raw)
+        preview = await buf.filter_chunk_preview(raw)
+        assert len(preview) == len(raw)
+        assert all(np.isfinite(preview))
+        previews.append(np.asarray(preview, dtype=np.float64))
+
+    assert not np.allclose(previews[-1], previews[-2])
+    joined = np.concatenate(previews[-10:])
+    assert float(np.std(joined)) > 1e-3
+
 def test_sqi_low_on_white_noise() -> None:
     rng = np.random.default_rng(0)
     noise = rng.normal(0.0, 1.0, size=WINDOW_SAMPLES)
