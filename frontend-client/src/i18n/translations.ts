@@ -79,6 +79,11 @@ const en = {
   threshold: "τ",
   saving: "Saving…",
   errorGeneric: "Something went wrong",
+  clearDemoRecords: "Clear demo records",
+  clearDemoConfirm:
+    "Delete all clinical alerts and SOAP reports for the demo patient? The profile itself stays.",
+  clearDemoDone: "Cleared {alerts} alerts and {reports} reports.",
+  clearing: "Clearing…",
 } as const;
 
 const uk: Record<TranslationKey, string> = {
@@ -158,6 +163,11 @@ const uk: Record<TranslationKey, string> = {
   threshold: "τ",
   saving: "Збереження…",
   errorGeneric: "Сталася помилка",
+  clearDemoRecords: "Очистити записи демо",
+  clearDemoConfirm:
+    "Видалити всі клінічні тривоги та SOAP-звіти демо-пацієнта? Профіль залишиться.",
+  clearDemoDone: "Видалено тривог: {alerts}, звітів: {reports}.",
+  clearing: "Очищення…",
 };
 
 export const translations = { en, uk } as const;

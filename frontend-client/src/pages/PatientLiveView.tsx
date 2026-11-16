@@ -3,7 +3,13 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { acknowledgeAlert, listAlerts } from "../api/alertsApi";
 import { apiErrorMessage } from "../api/http";
-import { getPatient, updateThreshold } from "../api/patientsApi";
+import {
+  clearDemoPatientRecords,
+  getPatient,
+  isDemoPatient,
+  updateThreshold,
+} from "../api/patientsApi";
+import { interpolate } from "../i18n/translations";
 import {
   downloadReportPdf,
   generateSoapReport,
@@ -55,6 +61,8 @@ export function PatientLiveView() {
   const [pdfBusy, setPdfBusy] = useState(false);
   const [soapError, setSoapError] = useState<string | null>(null);
   const [soapReport, setSoapReport] = useState<ClinicalReport | null>(null);
+  const [clearBusy, setClearBusy] = useState(false);
+  const [clearMessage, setClearMessage] = useState<string | null>(null);
 
   const telemetry = usePatientTelemetry(patient?.telemetryToken);
   const { counts, matchRate, push, reset } = useConfusionMatrix();
@@ -62,6 +70,7 @@ export function PatientLiveView() {
 
   const setAlerts = telemetry.setAlerts;
   const upsertAlert = telemetry.upsertAlert;
+  const clearSessionUi = telemetry.clearSessionUi;
   const onWindowReady = telemetry.onWindowReady;
 
   useEffect(() => {
@@ -202,6 +211,32 @@ export function PatientLiveView() {
     }
   }, [soapReport, t]);
 
+  const onClearDemoRecords = useCallback(async () => {
+    if (!patient || !isDemoPatient(patient.telemetryToken)) return;
+    const ok = window.confirm(t("clearDemoConfirm"));
+    if (!ok) return;
+    setClearBusy(true);
+    setClearMessage(null);
+    setControlError(null);
+    try {
+      const result = await clearDemoPatientRecords(patient.id);
+      clearSessionUi();
+      reset();
+      setSoapReport(null);
+      setSoapOpen(false);
+      setClearMessage(
+        interpolate(t("clearDemoDone"), {
+          alerts: result.alertsDeleted,
+          reports: result.reportsDeleted,
+        }),
+      );
+    } catch (err) {
+      setControlError(apiErrorMessage(err, t("errorGeneric")));
+    } finally {
+      setClearBusy(false);
+    }
+  }, [patient, t, clearSessionUi, reset]);
+
   if (!user) return null;
 
   if (loadError) {
@@ -306,6 +341,22 @@ export function PatientLiveView() {
               </Button>
             </div>
           </div>
+
+          {isDemoPatient(patient.telemetryToken) ? (
+            <div className="border border-border bg-surface p-4">
+              <div className="mb-3 text-sm font-medium">{t("clearDemoRecords")}</div>
+              <Button
+                variant="outline"
+                disabled={clearBusy || busy}
+                onClick={() => void onClearDemoRecords()}
+              >
+                {clearBusy ? t("clearing") : t("clearDemoRecords")}
+              </Button>
+              {clearMessage ? (
+                <p className="mt-2 text-xs text-muted">{clearMessage}</p>
+              ) : null}
+            </div>
+          ) : null}
 
           {controlError ? <p className="text-sm text-ink">{controlError}</p> : null}
         </div>

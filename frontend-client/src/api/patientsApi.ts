@@ -22,3 +22,25 @@ export async function updateThreshold(patientId: string, alertThreshold: number)
   });
   return data;
 }
+
+export interface ClearDemoRecordsResult {
+  patientId: string;
+  telemetryToken: string;
+  alertsDeleted: number;
+  reportsDeleted: number;
+}
+
+export const DEMO_TELEMETRY_TOKEN = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d";
+
+export function isDemoPatient(telemetryToken: string | null | undefined): boolean {
+  return telemetryToken === DEMO_TELEMETRY_TOKEN;
+}
+
+export async function clearDemoPatientRecords(
+  patientId: string,
+): Promise<ClearDemoRecordsResult> {
+  const { data } = await http.delete<ClearDemoRecordsResult>(
+    `/api/patients/${patientId}/demo-records`,
+  );
+  return data;
+}
