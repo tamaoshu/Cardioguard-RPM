@@ -80,6 +80,17 @@ A (Assessment):
 P (Plan):
 Переглянути Ground Truth vs AI та скоригувати τ за потреби.
 S (Subjective):
+Суб'єктивні дані відсутні, лише телеметрія.
+
+O (Objective):
+ЧСС близько 73, SDNN 131, SQI 0.96.
+
+A (Assessment):
+За даними ШІ-класифікатора потрібна верифікація.
+
+P (Plan):
+Переглянути Ground Truth vs AI.
+S (Subjective):
 Пацієнт не повідомляв про дискомфорт.
 
 O (Objective):
