@@ -48,8 +48,8 @@ class Settings(BaseSettings):
         default="http://ollama:11434",
         alias="OLLAMA_BASE_URL",
     )
-    ollama_model: str = Field(default="llama3.2:3b", alias="OLLAMA_MODEL")
-    llm_timeout_s: float = Field(default=180.0, alias="LLM_TIMEOUT_S")
+    ollama_model: str = Field(default="qwen2.5:14b", alias="OLLAMA_MODEL")
+    llm_timeout_s: float = Field(default=300.0, alias="LLM_TIMEOUT_S")
     llm_enabled: bool = Field(default=True, alias="LLM_ENABLED")
 
 def get_settings() -> Settings:

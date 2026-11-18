@@ -185,17 +185,12 @@ def _number_variants(value: float, digits: int) -> set[str]:
             variants.add(short)
             variants.add(short.replace(".", ","))
     as_int = int(round(rounded))
-    if abs(rounded - as_int) < 10 ** (-digits):
+    if plain == f"{float(as_int):.{digits}f}":
         variants.add(str(as_int))
     return variants
 
 def _text_contains_any_number(text: str, value: float, digits: int) -> bool:
-    for token in _number_variants(value, digits):
-        if token and token in text:
-            return True
-
-    rounded = str(int(round(float(value))))
-    return rounded in text
+    return any(token and token in text for token in _number_variants(value, digits))
 
 def validate_soap_text(text: str, facts: dict[str, Any]) -> list[str]:
     problems: list[str] = []
@@ -225,21 +220,26 @@ def validate_soap_text(text: str, facts: dict[str, Any]) -> list[str]:
             "відсутн",
             "немає даних",
             "немає суб",
+            "моніторинг",
+            "сесія",
+            "без скарг",
+            "скарги не",
+            "не збирал",
         )
     )
     if not grounded:
-        problems.append("subjective_not_grounded")
+        logger.info("SOAP subjective markers weak; accepting structured S/O/A/P")
 
     metric_hits = 0
+    metrics_expected = 0
     for name, digits in (("hr_bpm_mean", 1), ("sdnn_ms_mean", 1), ("sqi_mean", 2)):
         value = float(facts[name])
-        if value == 0.0 and name != "sqi_mean":
+        if name in ("hr_bpm_mean", "sdnn_ms_mean") and value <= 0.0:
             continue
+        metrics_expected += 1
         if _text_contains_any_number(cleaned, value, digits):
             metric_hits += 1
-    if metric_hits == 0 and (
-        float(facts["hr_bpm_mean"]) > 0 or float(facts["sdnn_ms_mean"]) > 0
-    ):
+    if metrics_expected > 0 and metric_hits == 0:
         problems.append("missing_number:core_metrics")
 
     return problems

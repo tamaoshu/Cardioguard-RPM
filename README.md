@@ -40,8 +40,9 @@ Health:
 - `GET http://localhost:8080/actuator/health`
 - `GET http://localhost:8081/health`
 
-Перший запуск Ollama може тривати кілька хвилин (`ollama-init` тягне `llama3.2:3b`).
-Якщо модель недоступна, SOAP генерується детермінованим шаблоном з тих самих метрик.
+Перший запуск Ollama може зайняти час (`ollama-init` тягне `qwen2.5:14b`, ~9 GB).
+На CPU перший SOAP може тривати кілька хвилин. Якщо модель недоступна,
+SOAP генерується детермінованим шаблоном з тих самих метрик.
 
 ### Автентифікація та API core-service
 
@@ -66,7 +67,7 @@ curl -X POST http://localhost:8080/api/telemetry/<patientId>/control \
 
 STOMP: `ws://localhost:8080/ws` → `/topic/telemetry.<telemetry_token>`
 
-### Frontend (Sprint 3)
+### Frontend
 
 Після `docker compose up --build` UI доступний на http://localhost:3000
 (nginx проксіює `/api` і `/ws` на `core-service`).
@@ -83,7 +84,7 @@ http://localhost:5173 → логін демо-лікарем → список п
 Керування BPM/AFib на панелі генератора йде через
 `POST /api/telemetry/{patientId}/control`.
 
-### SOAP / PDF (Sprint 4)
+### SOAP / PDF
 
 У Live View: «Згенерувати SOAP-висновок» → модальне вікно → «Експортувати PDF-звіт».
 
@@ -109,9 +110,6 @@ curl -H "Authorization: Bearer <accessToken>" \
 ```bash
 python scripts/load_backpressure.py
 ```
-
-Артефакти: `reports/backpressure_load.md`, `docs/figures/backpressure_latency.png`,
-чекліст демо — `docs/demo_checklist.md`.
 
 ### Локальний запуск ai-dsp без брокера
 
