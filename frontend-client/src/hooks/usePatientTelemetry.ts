@@ -99,21 +99,41 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
           const windowReady = Boolean(analysis?.window_ready);
 
           const latchedAnalysis = windowReady ? analysis : prev.analysis;
+          const nextSource = msg.signal_source ?? prev.signalSource;
+          const sourceChanged =
+            nextSource != null &&
+            prev.signalSource != null &&
+            nextSource !== prev.signalSource;
+
+          const rawBase = sourceChanged ? [] : prev.raw;
+          const filteredBase = sourceChanged ? [] : prev.filtered;
           return {
             ...prev,
             connected: true,
-            raw: pushRing(prev.raw, msg.waveform_chunk?.raw),
-            filtered: pushRing(prev.filtered, msg.waveform_chunk?.filtered),
-            analysis: latchedAnalysis,
-            signalSource: msg.signal_source ?? prev.signalSource,
+            raw: pushRing(rawBase, msg.waveform_chunk?.raw),
+            filtered: pushRing(filteredBase, msg.waveform_chunk?.filtered),
+            analysis: sourceChanged ? latchedAnalysis : latchedAnalysis,
+            signalSource: nextSource,
             lastGt: windowReady ? analysis?.ground_truth_class ?? prev.lastGt : prev.lastGt,
             lastPred: windowReady ? analysis?.predicted_class ?? prev.lastPred : prev.lastPred,
             gtSegments: windowReady
-              ? pushSegment(prev.gtSegments, analysis?.ground_truth_class, analysis?.is_match ?? null)
-              : prev.gtSegments,
+              ? pushSegment(
+                  sourceChanged ? [] : prev.gtSegments,
+                  analysis?.ground_truth_class,
+                  analysis?.is_match ?? null,
+                )
+              : sourceChanged
+                ? []
+                : prev.gtSegments,
             aiSegments: windowReady
-              ? pushSegment(prev.aiSegments, analysis?.predicted_class, analysis?.is_match ?? null)
-              : prev.aiSegments,
+              ? pushSegment(
+                  sourceChanged ? [] : prev.aiSegments,
+                  analysis?.predicted_class,
+                  analysis?.is_match ?? null,
+                )
+              : sourceChanged
+                ? []
+                : prev.aiSegments,
           };
         });
         if (msg.analysis?.window_ready) {

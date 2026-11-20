@@ -33,7 +33,7 @@ import { useAuth } from "../hooks/useAuth";
 import { useConfusionMatrix } from "../hooks/useConfusionMatrix";
 import { usePatientTelemetry } from "../hooks/usePatientTelemetry";
 import { useI18n } from "../i18n/I18nContext";
-import type { PatientDetail, ProcessedMessage } from "../types";
+import type { PatientDetail, ProcessedMessage, SignalMode } from "../types";
 
 const defaultGenerator = (threshold: number): GeneratorState => ({
   mode: "synthetic",
@@ -88,6 +88,17 @@ export function PatientLiveView() {
   }, [onWindowReady]);
 
   useEffect(() => {
+    if (telemetry.raw.length === 0) return;
+    setGenerator((g) => (g.running ? g : { ...g, running: true }));
+  }, [telemetry.raw.length]);
+
+  useEffect(() => {
+    const src = telemetry.signalSource;
+    if (src !== "dataset" && src !== "synthetic") return;
+    setGenerator((g) => (g.mode === src ? g : { ...g, mode: src as SignalMode }));
+  }, [telemetry.signalSource]);
+
+  useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
@@ -130,6 +141,7 @@ export function PatientLiveView() {
           setGenerator((g) => ({ ...g, running: true }));
         } else if (command === "STOP_GENERATOR") {
           setGenerator((g) => ({ ...g, running: false }));
+          clearSessionUi();
         }
       } catch (err) {
         setControlError(apiErrorMessage(err, t("errorGeneric")));
@@ -137,7 +149,7 @@ export function PatientLiveView() {
         setBusy(false);
       }
     },
-    [patient, generator, t],
+    [patient, generator, t, clearSessionUi],
   );
 
   const onThresholdCommit = useCallback(

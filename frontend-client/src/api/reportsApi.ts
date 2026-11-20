@@ -23,6 +23,7 @@ export async function generateSoapReport(
   const { data } = await http.post<ClinicalReport>(
     `/api/patients/${patientId}/reports/soap`,
     { sessionMinutes },
+    { timeout: 600_000 },
   );
   return data;
 }

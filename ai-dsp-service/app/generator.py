@@ -53,6 +53,16 @@ FS_ORIG: Final[int] = 360
 RESAMPLE_UP: Final[int] = 5
 RESAMPLE_DOWN: Final[int] = 18
 
+MITBIH_TARGET_PEAK: Final[float] = 1.5
+
+def _normalize_mitbih_amplitude(signal: np.ndarray) -> np.ndarray:
+    arr = np.asarray(signal, dtype=np.float64)
+    demeaned = arr - float(np.mean(arr))
+    peak = float(np.max(np.abs(demeaned))) if demeaned.size else 0.0
+    if peak < 1e-9:
+        return demeaned
+    return demeaned * (MITBIH_TARGET_PEAK / peak)
+
 @dataclass(frozen=True)
 class SignalBatch:
 
@@ -155,7 +165,7 @@ def _load_mitbih_csv(record_id: int, raw_dir: Path) -> np.ndarray:
     if signal.size < FS_ORIG:
         raise ValueError(f"Record {record_id} too short: {signal.size} samples")
     resampled = resample_poly(signal, RESAMPLE_UP, RESAMPLE_DOWN)
-    return np.asarray(resampled, dtype=np.float64)
+    return _normalize_mitbih_amplitude(np.asarray(resampled, dtype=np.float64))
 
 def try_load_dataset_records(raw_dir: Path | None) -> dict[str, np.ndarray] | None:
     if raw_dir is None or not raw_dir.is_dir():
@@ -332,13 +342,22 @@ class DatasetReplaySource(BaseSignalSource):
         self.current_profile = self.initial_profile
         self._active_stream_profile = self.initial_profile
         self.cursors = {name: 0 for name in self.records}
+
         self._noise_scales = {
-            name: float(max(1.0, 0.05 * np.std(sig))) for name, sig in self.records.items()
+            name: float(max(0.05, 0.05 * float(np.std(sig))))
+            for name, sig in self.records.items()
         }
         self._drift_amps = {
-            name: float(max(1.0, 0.02 * np.std(sig))) for name, sig in self.records.items()
+            name: float(max(0.02, 0.02 * float(np.std(sig))))
+            for name, sig in self.records.items()
         }
         self._rng = np.random.default_rng(self.seed)
+
+    def seed_continuity(self, last_sample: float | None) -> None:
+        self.last_emitted_sample = (
+            float(last_sample) if last_sample is not None else None
+        )
+        self._pending_continuity = last_sample is not None
 
     def status(self) -> dict[str, Any]:
         return {
@@ -432,6 +451,7 @@ class SessionGenerator:
         self._lock = asyncio.Lock()
         self._mode: SourceMode = "synthetic"
         self._running: bool = False
+        self._last_emitted_sample: float | None = None
         self._synthetic = SyntheticSignalEngine()
         records = try_load_dataset_records(raw_dir)
         self._dataset: DatasetReplaySource | None = None
@@ -479,7 +499,51 @@ class SessionGenerator:
         async with self._lock:
             if mode == "dataset" and self._dataset is None:
                 raise RuntimeError("Dataset replay is unavailable (missing MIT-BIH CSVs)")
+            prev = self._mode
+            if prev != mode and mode == "dataset" and self._dataset is not None:
+                self._dataset.seed_continuity(self._last_emitted_sample)
             self._mode = mode
+
+    async def _apply_mode_and_params(
+        self,
+        *,
+        mode: SourceMode | None,
+        bpm: float | None,
+        rhythm_type: str | None,
+        noise_level: float | None,
+        baseline_drift: bool | None,
+        profile: str | None,
+    ) -> None:
+        if mode is not None:
+            await self.set_mode(mode)
+
+        source = self._active_source()
+        if isinstance(source, SyntheticSignalEngine):
+            kwargs: dict[str, Any] = {}
+            if bpm is not None:
+                kwargs["bpm"] = bpm
+            if rhythm_type is not None:
+                kwargs["rhythm_type"] = rhythm_type
+            if noise_level is not None:
+                kwargs["noise_level"] = noise_level
+            if baseline_drift is not None:
+                kwargs["baseline_drift"] = baseline_drift
+            if kwargs:
+                await source.update_params(**kwargs)
+        elif isinstance(source, DatasetReplaySource):
+            kwargs = {}
+            if profile is not None:
+                kwargs["profile"] = profile
+            elif rhythm_type == "afib":
+                kwargs["profile"] = "arrhythmia"
+            elif rhythm_type == "normal":
+                kwargs["profile"] = "normal"
+            if noise_level is not None:
+                kwargs["noise_level"] = noise_level
+                if noise_level >= NOISE_LABEL_THRESHOLD:
+                    kwargs["profile"] = "noise"
+            if kwargs:
+                await source.update_params(**kwargs)
 
     async def apply_control(
         self,
@@ -492,43 +556,29 @@ class SessionGenerator:
         baseline_drift: bool | None = None,
         profile: str | None = None,
     ) -> dict[str, Any]:
-        if command == "START_GENERATOR":
-            await self.start()
-        elif command == "STOP_GENERATOR":
+        if command == "STOP_GENERATOR":
             await self.stop()
+        elif command == "START_GENERATOR":
+            await self.start()
+            await self._apply_mode_and_params(
+                mode=mode,
+                bpm=bpm,
+                rhythm_type=rhythm_type,
+                noise_level=noise_level,
+                baseline_drift=baseline_drift,
+                profile=profile,
+            )
         elif command in {"UPDATE_GENERATOR", "SWITCH_MODE"}:
-            if mode is not None:
-                await self.set_mode(mode)
+            await self._apply_mode_and_params(
+                mode=mode,
+                bpm=bpm,
+                rhythm_type=rhythm_type,
+                noise_level=noise_level,
+                baseline_drift=baseline_drift,
+                profile=profile,
+            )
             if command == "UPDATE_GENERATOR" and not self._running:
                 await self.start()
-
-            source = self._active_source()
-            if isinstance(source, SyntheticSignalEngine):
-                kwargs: dict[str, Any] = {}
-                if bpm is not None:
-                    kwargs["bpm"] = bpm
-                if rhythm_type is not None:
-                    kwargs["rhythm_type"] = rhythm_type
-                if noise_level is not None:
-                    kwargs["noise_level"] = noise_level
-                if baseline_drift is not None:
-                    kwargs["baseline_drift"] = baseline_drift
-                if kwargs:
-                    await source.update_params(**kwargs)
-            elif isinstance(source, DatasetReplaySource):
-                kwargs = {}
-                if profile is not None:
-                    kwargs["profile"] = profile
-                elif rhythm_type == "afib":
-                    kwargs["profile"] = "arrhythmia"
-                elif rhythm_type == "normal":
-                    kwargs["profile"] = "normal"
-                if noise_level is not None:
-                    kwargs["noise_level"] = noise_level
-                    if noise_level >= NOISE_LABEL_THRESHOLD:
-                        kwargs["profile"] = "noise"
-                if kwargs:
-                    await source.update_params(**kwargs)
         else:
             raise ValueError(f"Unknown command: {command}")
 
@@ -537,4 +587,7 @@ class SessionGenerator:
     async def next_batch(self, n: int = 10) -> SignalBatch:
         if not self._running:
             raise RuntimeError("Generator is stopped")
-        return await self._active_source().next_batch(n)
+        batch = await self._active_source().next_batch(n)
+        if batch.samples.size > 0:
+            self._last_emitted_sample = float(batch.samples[-1])
+        return batch

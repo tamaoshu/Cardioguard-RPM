@@ -18,10 +18,10 @@ ControlCommand = Literal[
 
 class GeneratorParams(BaseModel):
 
-    bpm: float = Field(default=75.0, ge=40.0, le=180.0)
-    rhythm_type: RhythmType = "NORMAL"
-    noise_level: float = Field(default=0.02, ge=0.0, le=0.5)
-    baseline_drift: bool = False
+    bpm: float | None = Field(default=None, ge=40.0, le=180.0)
+    rhythm_type: RhythmType | None = None
+    noise_level: float | None = Field(default=None, ge=0.0, le=0.5)
+    baseline_drift: bool | None = None
     profile: str | None = Field(
         default=None,
         description="Dataset replay profile: normal | arrhythmia | noise",
