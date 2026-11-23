@@ -1,0 +1,55 @@
+server:
+  port: 0
+
+spring:
+  main:
+    allow-bean-definition-overriding: true
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  kafka:
+    consumer:
+      group-id: core-service-test
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+
+cardioguard:
+  pii-encryption-key: test-pii-encryption-key-32bytes!!
+  jwt:
+    secret: cardioguard-test-jwt-secret-change-me-32b
+    access-token-minutes: 15
+    refresh-token-hours: 24
+    refresh-cookie-name: refresh_token
+  cors:
+    allowed-origins: http://localhost:5173,http://127.0.0.1:5173
+  alert:
+    pre-alert-floor: 0.35
+    consecutive-windows: 2
+    sqi-min: 0.45
+  seed:
+    enabled: false
+    doctor-email: doctor@cardioguard.local
+    doctor-password: Doctor123!
+    doctor-name: Demo Doctor
+    patient-full-name: Demo Patient
+    patient-telemetry-token: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+  ai-dsp:
+    base-url: http://127.0.0.1:9
+    timeout-ms: 1000
+  influx:
+    url: ""
+    token: unused
+    org: unused
+    bucket: unused
+  soap:
+    default-session-minutes: 30
+
+logging:
+  level:
+    root: WARN
+    ua.ztu.cardioguard: INFO
