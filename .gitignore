@@ -1,28 +1,29 @@
 # ---------------------------------------------------------------------------
-# Local / private materials (specs, IDE assistant rules, scratch notes)
+# Local / private materials (specs, editor config, scratch notes)
 # ---------------------------------------------------------------------------
 private/
-.cursorrules
+.idea/
+.vscode/
+*.code-workspace
+*.plan.md
+code_artifact*.md
+*_artifact*.md
+# Editor / local agent workspaces (never commit)
 .cursor/
+.cursorrules
 .cursorignore
 .cursorindexingignore
-AGENTS.md
-CLAUDE.md
 .claude/
 .codex/
 .continue/
 .aider*
 .windsurf/
-.idea/
-*.plan.md
-code_artifact*.md
-*_artifact*.md
+AGENTS.md
+CLAUDE.md
 
 # ---------------------------------------------------------------------------
-# Editor / OS
+# OS junk
 # ---------------------------------------------------------------------------
-.vscode/
-*.code-workspace
 .DS_Store
 Thumbs.db
 Desktop.ini

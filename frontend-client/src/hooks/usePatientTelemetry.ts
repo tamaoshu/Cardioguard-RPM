@@ -112,10 +112,18 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
             connected: true,
             raw: pushRing(rawBase, msg.waveform_chunk?.raw),
             filtered: pushRing(filteredBase, msg.waveform_chunk?.filtered),
-            analysis: sourceChanged ? latchedAnalysis : latchedAnalysis,
+            analysis: sourceChanged ? (windowReady ? analysis : null) : latchedAnalysis,
             signalSource: nextSource,
-            lastGt: windowReady ? analysis?.ground_truth_class ?? prev.lastGt : prev.lastGt,
-            lastPred: windowReady ? analysis?.predicted_class ?? prev.lastPred : prev.lastPred,
+            lastGt: windowReady
+              ? analysis?.ground_truth_class ?? (sourceChanged ? null : prev.lastGt)
+              : sourceChanged
+                ? null
+                : prev.lastGt,
+            lastPred: windowReady
+              ? analysis?.predicted_class ?? (sourceChanged ? null : prev.lastPred)
+              : sourceChanged
+                ? null
+                : prev.lastPred,
             gtSegments: windowReady
               ? pushSegment(
                   sourceChanged ? [] : prev.gtSegments,

@@ -353,11 +353,12 @@ class DatasetReplaySource(BaseSignalSource):
         }
         self._rng = np.random.default_rng(self.seed)
 
-    def seed_continuity(self, last_sample: float | None) -> None:
-        self.last_emitted_sample = (
-            float(last_sample) if last_sample is not None else None
-        )
-        self._pending_continuity = last_sample is not None
+    async def seed_continuity(self, last_sample: float | None) -> None:
+        async with self._lock:
+            self.last_emitted_sample = (
+                float(last_sample) if last_sample is not None else None
+            )
+            self._pending_continuity = last_sample is not None
 
     def status(self) -> dict[str, Any]:
         return {
@@ -496,13 +497,18 @@ class SessionGenerator:
             self._running = False
 
     async def set_mode(self, mode: SourceMode) -> None:
+        bridge: float | None = None
+        need_bridge = False
         async with self._lock:
             if mode == "dataset" and self._dataset is None:
                 raise RuntimeError("Dataset replay is unavailable (missing MIT-BIH CSVs)")
             prev = self._mode
             if prev != mode and mode == "dataset" and self._dataset is not None:
-                self._dataset.seed_continuity(self._last_emitted_sample)
+                need_bridge = True
+                bridge = self._last_emitted_sample
             self._mode = mode
+        if need_bridge and self._dataset is not None:
+            await self._dataset.seed_continuity(bridge)
 
     async def _apply_mode_and_params(
         self,
