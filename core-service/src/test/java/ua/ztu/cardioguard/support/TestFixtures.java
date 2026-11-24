@@ -42,7 +42,8 @@ public final class TestFixtures {
                         "Doctor123!",
                         "Demo Doctor",
                         "Demo Patient",
-                        DEMO_TELEMETRY_TOKEN
+                        DEMO_TELEMETRY_TOKEN,
+                        java.util.List.of()
                 ),
                 new CardioguardProperties.AiDsp("http://127.0.0.1:9", 1000),
                 new CardioguardProperties.Influx("", "unused", "unused", "unused"),

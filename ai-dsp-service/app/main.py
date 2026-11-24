@@ -1,30 +1,33 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException
+import numpy as np
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 from app.config import Settings, get_settings
-from app.dsp_pipeline import ECGRingBuffer
-from app.generator import SessionGenerator
+from app.generator import _normalize_mitbih_amplitude, try_load_dataset_records
 from app.inference_engine import CardioInferenceEngine
 from app.influx_writer import InfluxWriter
 from app.kafka_io import KafkaBridge
 from app.llm_assistant import LlmSoapAssistant
-from app.pipeline import TelemetryPipeline
 from app.schemas import (
     ControlMessage,
     ControlRequestBody,
     GeneratorParams,
+    RawIngestPacket,
     SoapRequestBody,
     SoapResponseBody,
 )
+from app.session_manager import SessionCapacityError, SessionManager
 
 logger = logging.getLogger(__name__)
 
@@ -41,8 +44,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.settings = settings
 
     engine = CardioInferenceEngine(settings.model_path)
-    buffer = ECGRingBuffer()
-    generator = SessionGenerator(raw_dir=settings.data_raw_dir)
+    engine_lock = asyncio.Lock()
+    dataset_records = try_load_dataset_records(settings.data_raw_dir)
 
     kafka: KafkaBridge | None = None
     if settings.kafka_enabled:
@@ -67,18 +70,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.exception("InfluxDB unavailable; continuing without TSDB")
             influx = None
 
-    pipeline = TelemetryPipeline(
-        telemetry_token=settings.default_telemetry_token,
-        generator=generator,
-        buffer=buffer,
+    sessions = SessionManager(
         engine=engine,
+        engine_lock=engine_lock,
         kafka=kafka,
         influx=influx,
+        dataset_records=dataset_records,
         chunk_size=settings.chunk_size,
         chunk_interval_ms=settings.chunk_interval_ms,
+        max_sessions=settings.max_sessions,
     )
+    await sessions.start_control_loop()
+
     if settings.auto_start_generator:
-        await pipeline.start()
+        await sessions.ensure_session(
+            settings.default_telemetry_token,
+            feed_mode="internal",
+        )
 
     llm = LlmSoapAssistant(
         base_url=settings.ollama_base_url,
@@ -88,22 +96,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
 
     app.state.engine = engine
-    app.state.pipeline = pipeline
+    app.state.sessions = sessions
     app.state.kafka = kafka
     app.state.influx = influx
     app.state.llm = llm
 
     logger.info(
-        "Service ready model=%s kafka=%s influx=%s llm=%s token=%s",
+        "Service ready model=%s kafka=%s influx=%s llm=%s max_sessions=%s "
+        "auto_token=%s",
         engine.model_name,
         kafka is not None,
         influx is not None,
         settings.ollama_model if settings.llm_enabled else "disabled",
+        settings.max_sessions,
         settings.default_telemetry_token,
     )
     yield
 
-    await pipeline.stop()
+    await sessions.stop_all()
     if kafka is not None:
         await kafka.stop()
     if influx is not None:
@@ -126,18 +136,21 @@ app.add_middleware(
 @app.get("/health")
 async def health() -> JSONResponse:
     settings: Settings = app.state.settings
-    pipeline: TelemetryPipeline = app.state.pipeline
+    sessions: SessionManager = app.state.sessions
     engine: CardioInferenceEngine = app.state.engine
     influx: InfluxWriter | None = app.state.influx
     kafka: KafkaBridge | None = app.state.kafka
+    agg = sessions.aggregate_health()
     return JSONResponse(
         {
             "status": "ok",
             "service": "ai-dsp-service",
             "model": engine.model_name,
-            "telemetry_token": str(settings.default_telemetry_token),
-            "generator": pipeline.generator.status(),
-            "packets_published": pipeline.packets_published,
+            "default_telemetry_token": str(settings.default_telemetry_token),
+            "active_count": agg["active_count"],
+            "max_sessions": agg["max_sessions"],
+            "packets_published": agg["packets_published"],
+            "sessions": agg["sessions"],
             "kafka_enabled": kafka is not None,
             "influx_enabled": influx is not None,
             "influx_points_written": 0 if influx is None else influx.points_written,
@@ -149,13 +162,12 @@ async def health() -> JSONResponse:
 
 @app.get("/status")
 async def status() -> JSONResponse:
-    pipeline: TelemetryPipeline = app.state.pipeline
+    sessions: SessionManager = app.state.sessions
     return JSONResponse(
         {
-            "generator": pipeline.generator.status(),
-            "last_analysis": pipeline.last_analysis,
-            "packets_published": pipeline.packets_published,
-            "buffer_samples": pipeline.buffer.count,
+            "active_count": sessions.session_count,
+            "max_sessions": sessions.max_sessions,
+            "sessions": sessions.list_status(),
         }
     )
 
@@ -164,15 +176,8 @@ async def post_control(
     telemetry_token: UUID,
     body: ControlRequestBody,
 ) -> dict[str, Any]:
-    settings: Settings = app.state.settings
-    pipeline: TelemetryPipeline = app.state.pipeline
+    sessions: SessionManager = app.state.sessions
     kafka: KafkaBridge | None = app.state.kafka
-
-    if telemetry_token != settings.default_telemetry_token:
-        raise HTTPException(
-            status_code=404,
-            detail="Unknown telemetry_token for this service instance",
-        )
 
     msg = ControlMessage(
         telemetry_token=telemetry_token,
@@ -185,6 +190,32 @@ async def post_control(
     if kafka is not None:
         await kafka.publish_control(payload, key=str(telemetry_token))
 
+    if msg.command == "STOP_GENERATOR":
+        pipeline = sessions.get(telemetry_token)
+        if pipeline is None:
+            return {
+                "accepted": True,
+                "published_to_kafka": kafka is not None,
+                "control": payload,
+                "generator": None,
+                "note": "no active session",
+            }
+        status_snapshot = await pipeline.apply_control(msg)
+        return {
+            "accepted": True,
+            "published_to_kafka": kafka is not None,
+            "control": payload,
+            "generator": status_snapshot,
+        }
+
+    try:
+        pipeline = await sessions.ensure_session(
+            telemetry_token,
+            feed_mode="internal",
+        )
+    except SessionCapacityError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
     status_snapshot = await pipeline.apply_control(msg)
     return {
         "accepted": True,
@@ -192,6 +223,61 @@ async def post_control(
         "control": payload,
         "generator": status_snapshot,
     }
+
+@app.websocket("/ws/telemetry/{telemetry_token}")
+async def ws_telemetry_ingest(
+    websocket: WebSocket,
+    telemetry_token: UUID,
+) -> None:
+    sessions: SessionManager = app.state.sessions
+    await websocket.accept()
+
+    try:
+        pipeline = await sessions.ensure_session(
+            telemetry_token,
+            feed_mode="external",
+        )
+    except SessionCapacityError:
+        await websocket.close(code=1013, reason="session capacity exceeded")
+        return
+
+    logger.info("WS ingest connected token=%s", telemetry_token)
+    try:
+        while True:
+            if pipeline.feed_mode != "external":
+                await websocket.close(
+                    code=1001,
+                    reason="switched to internal generator",
+                )
+                break
+            try:
+                raw_text = await websocket.receive_text()
+            except WebSocketDisconnect:
+                logger.info("WS ingest disconnected token=%s", telemetry_token)
+                break
+
+            try:
+                packet = RawIngestPacket.model_validate_json(raw_text)
+            except ValidationError:
+                await websocket.close(code=1003, reason="invalid ingest payload")
+                break
+
+            normalized = _normalize_mitbih_amplitude(np.asarray(packet.samples))
+            timestamp_ms = int(float(packet.timestamp) * 1000.0)
+            try:
+                await pipeline.ingest_raw_chunk(
+                    [float(x) for x in normalized.tolist()],
+                    ground_truth_label=packet.ground_truth_label,
+                    timestamp_ms=timestamp_ms,
+                )
+            except RuntimeError:
+                await websocket.close(
+                    code=1001,
+                    reason="switched to internal generator",
+                )
+                break
+    except WebSocketDisconnect:
+        logger.info("WS ingest closed token=%s", telemetry_token)
 
 @app.post("/llm/soap", response_model=SoapResponseBody)
 async def post_llm_soap(body: SoapRequestBody) -> SoapResponseBody:

@@ -138,6 +138,7 @@ services:
       MODEL_PATH: /app/models/cardio_cnn_lstm.onnx
       DATA_RAW_DIR: /data/raw
       AUTO_START_GENERATOR: "true"
+      MAX_SESSIONS: ${MAX_SESSIONS:-16}
 
       OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:14b}

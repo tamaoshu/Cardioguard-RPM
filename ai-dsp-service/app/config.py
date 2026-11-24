@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     auto_start_generator: bool = Field(default=True, alias="AUTO_START_GENERATOR")
     chunk_size: int = Field(default=10, alias="CHUNK_SIZE")
     chunk_interval_ms: int = Field(default=100, alias="CHUNK_INTERVAL_MS")
+    max_sessions: int = Field(default=16, alias="MAX_SESSIONS", ge=1)
     kafka_enabled: bool = Field(default=True, alias="KAFKA_ENABLED")
     influx_enabled: bool = Field(default=True, alias="INFLUX_ENABLED")
     ollama_base_url: str = Field(

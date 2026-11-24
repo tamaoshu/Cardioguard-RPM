@@ -18,6 +18,8 @@ async def test_pipeline_publishes_packets_without_broker() -> None:
     if not MODEL_PATH.is_file():
         pytest.skip(f"ONNX model missing: {MODEL_PATH}")
 
+    import asyncio
+
     engine = CardioInferenceEngine(MODEL_PATH)
     buffer = ECGRingBuffer()
     generator = SessionGenerator(raw_dir=None)
@@ -30,6 +32,8 @@ async def test_pipeline_publishes_packets_without_broker() -> None:
         influx=None,
         chunk_size=10,
         chunk_interval_ms=1,
+        engine_lock=asyncio.Lock(),
+        feed_mode="internal",
     )
 
     await pipeline.apply_control(

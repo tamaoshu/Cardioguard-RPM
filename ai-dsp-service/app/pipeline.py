@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any
+from typing import Any, Literal, Sequence
 from uuid import UUID
 
 from app.dsp_pipeline import ECGRingBuffer
@@ -16,6 +16,7 @@ from app.schemas import (
     AnalysisBlock,
     ControlMessage,
     ProcessedMessage,
+    SignalSource,
     WaveformChunk,
     map_gt_to_contract,
     map_pred_to_contract,
@@ -23,6 +24,8 @@ from app.schemas import (
 )
 
 logger = logging.getLogger(__name__)
+
+FeedMode = Literal["internal", "external"]
 
 class TelemetryPipeline:
 
@@ -37,6 +40,8 @@ class TelemetryPipeline:
         *,
         chunk_size: int = 10,
         chunk_interval_ms: int = 100,
+        engine_lock: asyncio.Lock | None = None,
+        feed_mode: FeedMode = "internal",
     ) -> None:
         self.telemetry_token = telemetry_token
         self.generator = generator
@@ -46,27 +51,38 @@ class TelemetryPipeline:
         self.influx = influx
         self.chunk_size = chunk_size
         self.chunk_interval_ms = chunk_interval_ms
+        self.engine_lock = engine_lock if engine_lock is not None else asyncio.Lock()
+        self.feed_mode: FeedMode = feed_mode
         self._tasks: list[asyncio.Task[None]] = []
         self._running = False
         self.packets_published: int = 0
         self.last_analysis: dict[str, Any] | None = None
         self._last_gt: str = "NORMAL"
 
-    async def start(self) -> None:
+    @property
+    def running(self) -> bool:
+        return self._running
+
+    async def start(self, *, feed_mode: FeedMode | None = None) -> None:
+        if feed_mode is not None:
+            self.feed_mode = feed_mode
         if self._running:
+            await self.set_feed_mode(self.feed_mode)
             return
         self._running = True
-        if self.generator.running is False:
-            await self.generator.start()
-        self._tasks.append(asyncio.create_task(self._emit_loop(), name="emit-loop"))
-        if self.kafka is not None:
-            self._tasks.append(
-                asyncio.create_task(
-                    self.kafka.run_control_handler(self.handle_control_dict),
-                    name="control-handler",
-                )
-            )
-        logger.info("Pipeline started for token=%s", self.telemetry_token)
+        if self.feed_mode == "internal":
+            if self.generator.running is False:
+                await self.generator.start()
+        else:
+            await self.generator.stop()
+        self._tasks.append(
+            asyncio.create_task(self._emit_loop(), name=f"emit-{self.telemetry_token}")
+        )
+        logger.info(
+            "Pipeline started for token=%s feed_mode=%s",
+            self.telemetry_token,
+            self.feed_mode,
+        )
 
     async def stop(self) -> None:
         self._running = False
@@ -80,6 +96,21 @@ class TelemetryPipeline:
                 pass
         self._tasks.clear()
 
+    async def set_feed_mode(self, mode: FeedMode) -> None:
+        previous = self.feed_mode
+        self.feed_mode = mode
+        if mode == "external":
+            await self.generator.stop()
+        else:
+            await self.generator.start()
+        if previous != mode:
+            logger.info(
+                "Session %s feed_mode %s → %s",
+                self.telemetry_token,
+                previous,
+                mode,
+            )
+
     async def handle_control_dict(self, payload: dict[str, Any]) -> None:
         msg = ControlMessage.model_validate(payload)
         if msg.telemetry_token != self.telemetry_token:
@@ -91,6 +122,12 @@ class TelemetryPipeline:
         await self.apply_control(msg)
 
     async def apply_control(self, msg: ControlMessage) -> dict[str, Any]:
+        if msg.command in {
+            "START_GENERATOR",
+            "UPDATE_GENERATOR",
+            "SWITCH_MODE",
+        }:
+            await self.set_feed_mode("internal")
         rhythm = None
         if msg.params.rhythm_type is not None:
             rhythm = map_rhythm_to_internal(msg.params.rhythm_type)
@@ -104,7 +141,8 @@ class TelemetryPipeline:
             profile=msg.params.profile,
         )
         logger.info(
-            "Control applied command=%s mode=%s params=%s",
+            "Control applied token=%s command=%s mode=%s params=%s",
+            self.telemetry_token,
             msg.command,
             msg.mode,
             msg.params.model_dump(),
@@ -116,22 +154,61 @@ class TelemetryPipeline:
         while self._running:
             started = time.perf_counter()
             try:
-                if self.generator.running:
+                if self.feed_mode == "internal" and self.generator.running:
                     await self._tick()
             except Exception:
-                logger.exception("Emit tick failed")
+                logger.exception("Emit tick failed token=%s", self.telemetry_token)
             elapsed = time.perf_counter() - started
             await asyncio.sleep(max(0.0, interval - elapsed))
 
     async def _tick(self) -> None:
         batch = await self.generator.next_batch(self.chunk_size)
         raw_list = [float(x) for x in batch.samples.tolist()]
+        signal_source: SignalSource = (
+            "synthetic" if self.generator.mode == "synthetic" else "dataset"
+        )
+        await self.process_chunk(
+            raw_list,
+            ground_truth_label=batch.ground_truth_label,
+            signal_source=signal_source,
+        )
+
+    async def ingest_raw_chunk(
+        self,
+        samples: Sequence[float],
+        *,
+        ground_truth_label: str | None = None,
+        timestamp_ms: int | None = None,
+    ) -> None:
+        if self.feed_mode != "external":
+            raise RuntimeError(
+                f"Session {self.telemetry_token} is not in external feed_mode"
+            )
+        label = ground_truth_label if ground_truth_label else "normal"
+        await self.process_chunk(
+            samples,
+            ground_truth_label=label,
+            signal_source="edge",
+            timestamp_ms=timestamp_ms,
+        )
+
+    async def process_chunk(
+        self,
+        samples: Sequence[float],
+        *,
+        ground_truth_label: str,
+        signal_source: SignalSource,
+        timestamp_ms: int | None = None,
+    ) -> None:
+        raw_list = [float(x) for x in samples]
+        if not raw_list:
+            return
         await self.buffer.append_samples(raw_list)
         filtered_list = await self.buffer.filter_chunk_preview(raw_list)
 
-        gt_contract = map_gt_to_contract(batch.ground_truth_label)
+        gt_contract = map_gt_to_contract(ground_truth_label)
         self._last_gt = gt_contract
-        timestamp_ms = int(time.time() * 1000)
+        ts = int(timestamp_ms) if timestamp_ms is not None else int(time.time() * 1000)
 
         analysis = AnalysisBlock(
             window_ready=False,
@@ -159,7 +236,8 @@ class TelemetryPipeline:
                     alert_blocked=True,
                 )
             else:
-                result = self.engine.predict(window.tensor)
+                async with self.engine_lock:
+                    result = await asyncio.to_thread(self.engine.predict, window.tensor)
                 predicted = map_pred_to_contract(result.class_name)
                 analysis = AnalysisBlock(
                     window_ready=True,
@@ -187,15 +265,15 @@ class TelemetryPipeline:
                         confidence=confidence,
                         sqi=analysis.sqi,
                         inference_latency_ms=analysis.inference_latency_ms,
-                        timestamp_ms=timestamp_ms,
+                        timestamp_ms=ts,
                     )
 
         message = ProcessedMessage(
             telemetry_token=self.telemetry_token,
-            timestamp_ms=timestamp_ms,
+            timestamp_ms=ts,
             waveform_chunk=WaveformChunk(raw=raw_list, filtered=filtered_list),
             analysis=analysis,
-            signal_source="synthetic" if self.generator.mode == "synthetic" else "dataset",
+            signal_source=signal_source,
         )
         payload = message.to_kafka_dict()
         self.last_analysis = payload
@@ -213,5 +291,16 @@ class TelemetryPipeline:
                 raw=raw_list,
                 filtered=filtered_list,
                 ground_truth=gt_contract,
-                timestamp_ms=timestamp_ms,
+                timestamp_ms=ts,
             )
+
+    def status_snapshot(self) -> dict[str, Any]:
+        return {
+            "telemetry_token": str(self.telemetry_token),
+            "feed_mode": self.feed_mode,
+            "running": self._running,
+            "generator": self.generator.status(),
+            "packets_published": self.packets_published,
+            "buffer_samples": self.buffer.count,
+            "last_analysis": self.last_analysis,
+        }

@@ -29,13 +29,24 @@ public record CardioguardProperties(
     public record Alert(double preAlertFloor, int consecutiveWindows, double sqiMin) {
     }
 
+    public record SeedPatient(
+            String fullName,
+            UUID telemetryToken,
+            String medicalHistory,
+            Integer birthYear,
+            String biologicalSex,
+            Double alertThreshold
+    ) {
+    }
+
     public record Seed(
             boolean enabled,
             String doctorEmail,
             String doctorPassword,
             String doctorName,
             String patientFullName,
-            UUID patientTelemetryToken
+            UUID patientTelemetryToken,
+            List<SeedPatient> extraPatients
     ) {
     }
 

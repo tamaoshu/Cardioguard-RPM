@@ -47,6 +47,19 @@ cardioguard:
     doctor-name: Demo Doctor
     patient-full-name: Demo Patient
     patient-telemetry-token: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+    extra-patients:
+      - full-name: Demo Patient Arrhythmia
+        telemetry-token: "a1a1a1a1-b2b2-c3c3-d4d4-e5e5e5e5e5e5"
+        medical-history: "Demo history: arrhythmia baseline"
+        birth-year: 1985
+        biological-sex: F
+        alert-threshold: 0.70
+      - full-name: Demo Patient Noise
+        telemetry-token: "f1f1f1f1-a2a2-b3b3-c4c4-d5d5d5d5d5d5"
+        medical-history: "Demo history: noisy ambulatory signal"
+        birth-year: 1990
+        biological-sex: M
+        alert-threshold: 0.70
   ai-dsp:
     base-url: ${AI_DSP_BASE_URL:http://localhost:8081}
     timeout-ms: ${AI_DSP_TIMEOUT_MS:320000}

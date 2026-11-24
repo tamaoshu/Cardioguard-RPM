@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 
 RhythmType = Literal["NORMAL", "AFIB", "TACHYCARDIA", "BRADYCARDIA"]
 SourceMode = Literal["synthetic", "dataset"]
+SignalSource = Literal["synthetic", "dataset", "edge"]
 PredictedClass = Literal["NORMAL", "ARRHYTHMIA", "NOISE"]
 ControlCommand = Literal[
     "UPDATE_GENERATOR",
@@ -24,7 +25,7 @@ class GeneratorParams(BaseModel):
     baseline_drift: bool | None = None
     profile: str | None = Field(
         default=None,
-        description="Dataset replay profile: normal | arrhythmia | noise",
+        description="Профіль replay: normal | arrhythmia | noise",
     )
 
 class ControlMessage(BaseModel):
@@ -61,10 +62,28 @@ class ProcessedMessage(BaseModel):
     timestamp_ms: int
     waveform_chunk: WaveformChunk
     analysis: AnalysisBlock
-    signal_source: SourceMode = "synthetic"
+    signal_source: SignalSource = "synthetic"
 
     def to_kafka_dict(self) -> dict[str, Any]:
         return self.model_dump(mode="json")
+
+class RawIngestPacket(BaseModel):
+
+    record_id: int = 0
+    timestamp: float = Field(description="Unix time у секундах")
+    sampling_rate: int = Field(default=100, ge=1)
+    samples: list[float] = Field(min_length=1)
+    ground_truth_label: str | None = None
+
+    @field_validator("samples")
+    @classmethod
+    def _samples_finite(cls, value: list[float]) -> list[float]:
+        if not value:
+            raise ValueError("samples must be non-empty")
+        for sample in value:
+            if sample != sample:  # NaN
+                raise ValueError("samples contain NaN")
+        return value
 
 def map_rhythm_to_internal(rhythm: str) -> str:
     mapping = {

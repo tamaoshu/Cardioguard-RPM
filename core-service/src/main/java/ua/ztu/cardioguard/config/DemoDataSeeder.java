@@ -2,6 +2,7 @@ package ua.ztu.cardioguard.config;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,20 +52,60 @@ public class DemoDataSeeder implements ApplicationRunner {
         User doctor = userRepository.findByEmailIgnoreCase(properties.seed().doctorEmail())
                 .orElseGet(this::createDoctor);
 
-        UUID token = properties.seed().patientTelemetryToken();
-        if (!patientProfileRepository.existsByTelemetryToken(token)) {
-            PatientProfile patient = new PatientProfile();
-            patient.setAssignedDoctor(doctor);
-            patient.setTelemetryToken(token);
-            patient.setEncryptedFullName(piiCryptoService.encrypt(properties.seed().patientFullName()));
-            patient.setEncryptedMedicalHistory(piiCryptoService.encrypt("Demo history: sinus rhythm baseline"));
-            patient.setBirthYear(1978);
-            patient.setBiologicalSex("M");
-            patient.setAlertThreshold(0.70);
-            patient.setCreatedAt(OffsetDateTime.now(ZoneOffset.UTC));
-            patientProfileRepository.save(patient);
-            log.info("Seeded demo patient telemetry_token={}", token);
+        seedPatientIfMissing(
+                doctor,
+                properties.seed().patientFullName(),
+                properties.seed().patientTelemetryToken(),
+                "Demo history: sinus rhythm baseline",
+                1978,
+                "M",
+                0.70
+        );
+
+        List<CardioguardProperties.SeedPatient> extras = properties.seed().extraPatients();
+        if (extras != null) {
+            for (CardioguardProperties.SeedPatient extra : extras) {
+                if (extra == null || extra.telemetryToken() == null) {
+                    continue;
+                }
+                seedPatientIfMissing(
+                        doctor,
+                        extra.fullName() != null ? extra.fullName() : "Demo Patient",
+                        extra.telemetryToken(),
+                        extra.medicalHistory() != null
+                                ? extra.medicalHistory()
+                                : "Demo history",
+                        extra.birthYear() != null ? extra.birthYear() : 1980,
+                        extra.biologicalSex() != null ? extra.biologicalSex() : "U",
+                        extra.alertThreshold() != null ? extra.alertThreshold() : 0.70
+                );
+            }
         }
+    }
+
+    private void seedPatientIfMissing(
+            User doctor,
+            String fullName,
+            UUID token,
+            String medicalHistory,
+            int birthYear,
+            String biologicalSex,
+            double alertThreshold
+    ) {
+        if (patientProfileRepository.existsByTelemetryToken(token)) {
+            return;
+        }
+        PatientProfile patient = new PatientProfile();
+        patient.setAssignedDoctor(doctor);
+        patient.setTelemetryToken(token);
+        patient.setEncryptedFullName(piiCryptoService.encrypt(fullName));
+        patient.setEncryptedMedicalHistory(piiCryptoService.encrypt(medicalHistory));
+        patient.setBirthYear(birthYear);
+        patient.setBiologicalSex(biologicalSex);
+        patient.setAlertThreshold(alertThreshold);
+        patient.setCreatedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        patientProfileRepository.save(patient);
+        log.info("Seeded demo patient telemetry_token={}", token);
     }
 
     private User createDoctor() {

@@ -31,6 +31,9 @@ DEFAULT_INTERVAL_MS: Final[int] = 100
 RECONNECT_SEC: Final[float] = 2.0
 DEFAULT_CONTROL_HOST: Final[str] = "127.0.0.1"
 DEFAULT_CONTROL_PORT: Final[int] = 8001
+DEFAULT_DSP_HOST: Final[str] = "127.0.0.1"
+DEFAULT_DSP_PORT: Final[int] = 8081
+DEFAULT_TELEMETRY_TOKEN: Final[str] = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
 
 PROFILE_RECORDS: Final[dict[str, int]] = {
     "normal": 100,
@@ -678,8 +681,33 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--ws-url",
         type=str,
-        default="ws://127.0.0.1:8000/ws/telemetry",
-        help="WebSocket server URI (default: ws://127.0.0.1:8000/ws/telemetry)",
+        default=None,
+        help=(
+            "Full WebSocket URI override. If omitted, built from "
+            "--dsp-host/--dsp-port/--telemetry-token as "
+            "ws://HOST:PORT/ws/telemetry/TOKEN"
+        ),
+    )
+    parser.add_argument(
+        "--telemetry-token",
+        type=str,
+        default=DEFAULT_TELEMETRY_TOKEN,
+        help=(
+            "Patient telemetry_token for DSP ingest path "
+            f"(default: {DEFAULT_TELEMETRY_TOKEN})"
+        ),
+    )
+    parser.add_argument(
+        "--dsp-host",
+        type=str,
+        default=DEFAULT_DSP_HOST,
+        help=f"ai-dsp-service host (default: {DEFAULT_DSP_HOST})",
+    )
+    parser.add_argument(
+        "--dsp-port",
+        type=int,
+        default=DEFAULT_DSP_PORT,
+        help=f"ai-dsp-service port (default: {DEFAULT_DSP_PORT})",
     )
     parser.add_argument(
         "--batch-size",
@@ -752,12 +780,24 @@ def print_summary(stats: StreamStats) -> None:
         rate = stats.samples_sent / stats.elapsed_sec
         print(f"Mean rate    : {rate:.1f} samples/s")
 
+def resolve_ws_url(args: argparse.Namespace) -> str:
+    if args.ws_url:
+        return str(args.ws_url)
+    token = str(args.telemetry_token).strip()
+    if not token:
+        raise ValueError("--telemetry-token must be a non-empty UUID string")
+    return (
+        f"ws://{args.dsp_host}:{int(args.dsp_port)}"
+        f"/ws/telemetry/{token}"
+    )
+
 async def main_async(args: argparse.Namespace, stats: StreamStats) -> None:
     if args.batch_size < 1:
         raise ValueError(f"--batch-size must be >= 1, got {args.batch_size}")
     if args.interval_ms <= 0:
         raise ValueError(f"--interval-ms must be > 0, got {args.interval_ms}")
 
+    ws_url = resolve_ws_url(args)
     initial_profile = args.profile
     if args.record_id is not None:
 
@@ -798,7 +838,7 @@ async def main_async(args: argparse.Namespace, stats: StreamStats) -> None:
             )
         else:
             stream_coro = stream_from_runtime(
-                args.ws_url,
+                ws_url,
                 runtime,
                 batch_size=args.batch_size,
                 interval_ms=args.interval_ms,

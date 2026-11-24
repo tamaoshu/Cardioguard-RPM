@@ -19,7 +19,7 @@ DEFAULT_NOISE_LEVEL: Final[float] = 0.02
 NOISE_LABEL_THRESHOLD: Final[float] = 0.35
 MOTION_SPIKE_PROB: Final[float] = 0.002
 MOTION_SPIKE_AMP: Final[float] = 3.5
-DRIFT_FREQ_HZ: Final[float] = 0.25  # respiratory baseline harmonic
+DRIFT_FREQ_HZ: Final[float] = 0.25  # частота «дихального» дрейфу бази
 DRIFT_AMP: Final[float] = 0.15
 
 RhythmType = Literal["normal", "afib", "bradycardia", "tachycardia"]
@@ -448,18 +448,26 @@ class DatasetReplaySource(BaseSignalSource):
 
 class SessionGenerator:
 
-    def __init__(self, raw_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        raw_dir: Path | None = None,
+        *,
+        records: dict[str, np.ndarray] | None = None,
+        seed: int | None = 42,
+    ) -> None:
         self._lock = asyncio.Lock()
         self._mode: SourceMode = "synthetic"
         self._running: bool = False
         self._last_emitted_sample: float | None = None
-        self._synthetic = SyntheticSignalEngine()
-        records = try_load_dataset_records(raw_dir)
+        self._synthetic = SyntheticSignalEngine(seed=seed)
+        loaded = records if records is not None else try_load_dataset_records(raw_dir)
         self._dataset: DatasetReplaySource | None = None
-        if records is not None:
+        if loaded is not None:
+
             self._dataset = DatasetReplaySource(
-                records=records,
+                records=loaded,
                 profile_record_ids=dict(PROFILE_RECORDS),
+                seed=int(seed) if seed is not None else 42,
             )
         self._dataset_available = self._dataset is not None
 
