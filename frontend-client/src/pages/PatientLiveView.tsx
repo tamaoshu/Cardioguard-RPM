@@ -33,6 +33,10 @@ import { useAuth } from "../hooks/useAuth";
 import { useConfusionMatrix } from "../hooks/useConfusionMatrix";
 import { usePatientTelemetry } from "../hooks/usePatientTelemetry";
 import { useI18n } from "../i18n/I18nContext";
+import {
+  loadGeneratorState,
+  saveGeneratorState,
+} from "../lib/generatorStateStore";
 import type { PatientDetail, ProcessedMessage, SignalMode } from "../types";
 
 const defaultGenerator = (threshold: number): GeneratorState => ({
@@ -46,6 +50,15 @@ const defaultGenerator = (threshold: number): GeneratorState => ({
   running: false,
 });
 
+function resolveInitialGenerator(
+  patientId: string,
+  alertThreshold: number,
+): GeneratorState {
+  const saved = loadGeneratorState(patientId);
+  if (!saved) return defaultGenerator(alertThreshold);
+  return { ...saved, threshold: alertThreshold };
+}
+
 export function PatientLiveView() {
   const { patientId = "" } = useParams();
   const { user, logout } = useAuth();
@@ -55,7 +68,8 @@ export function PatientLiveView() {
   const [controlError, setControlError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [ackBusy, setAckBusy] = useState<string | null>(null);
-  const [generator, setGenerator] = useState<GeneratorState>(defaultGenerator(0.7));
+  const [generator, setGeneratorState] = useState<GeneratorState>(defaultGenerator(0.7));
+  const generatorPatientIdRef = useRef<string | null>(null);
   const [soapOpen, setSoapOpen] = useState(false);
   const [soapBusy, setSoapBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
@@ -72,6 +86,18 @@ export function PatientLiveView() {
   const upsertAlert = telemetry.upsertAlert;
   const clearSessionUi = telemetry.clearSessionUi;
   const onWindowReady = telemetry.onWindowReady;
+
+  const setGenerator = useCallback(
+    (update: GeneratorState | ((prev: GeneratorState) => GeneratorState)) => {
+      setGeneratorState((prev) => {
+        const next = typeof update === "function" ? update(prev) : update;
+        const id = generatorPatientIdRef.current;
+        if (id) saveGeneratorState(id, next);
+        return next;
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     pushRef.current = push;
@@ -90,13 +116,13 @@ export function PatientLiveView() {
   useEffect(() => {
     if (telemetry.raw.length === 0) return;
     setGenerator((g) => (g.running ? g : { ...g, running: true }));
-  }, [telemetry.raw.length]);
+  }, [telemetry.raw.length, setGenerator]);
 
   useEffect(() => {
     const src = telemetry.signalSource;
     if (src !== "dataset" && src !== "synthetic") return;
     setGenerator((g) => (g.mode === src ? g : { ...g, mode: src as SignalMode }));
-  }, [telemetry.signalSource]);
+  }, [telemetry.signalSource, setGenerator]);
 
   useEffect(() => {
     let cancelled = false;
@@ -104,8 +130,9 @@ export function PatientLiveView() {
       try {
         const data = await getPatient(patientId);
         if (cancelled) return;
+        generatorPatientIdRef.current = data.id;
         setPatient(data);
-        setGenerator(defaultGenerator(data.alertThreshold));
+        setGenerator(resolveInitialGenerator(data.id, data.alertThreshold));
         reset();
         const alerts = await listAlerts(patientId);
         if (!cancelled) setAlerts(alerts);
@@ -116,7 +143,7 @@ export function PatientLiveView() {
     return () => {
       cancelled = true;
     };
-  }, [patientId, reset, setAlerts, t]);
+  }, [patientId, reset, setAlerts, setGenerator, t]);
 
   const applyControl = useCallback(
     async (command: "START_GENERATOR" | "STOP_GENERATOR" | "UPDATE_GENERATOR" | "SWITCH_MODE") => {
@@ -137,11 +164,13 @@ export function PatientLiveView() {
                 }
               : { profile: generator.profile },
         });
-        if (command === "START_GENERATOR") {
+        if (command === "START_GENERATOR" || command === "UPDATE_GENERATOR") {
           setGenerator((g) => ({ ...g, running: true }));
         } else if (command === "STOP_GENERATOR") {
           setGenerator((g) => ({ ...g, running: false }));
           clearSessionUi();
+        } else {
+          saveGeneratorState(patient.id, generator);
         }
       } catch (err) {
         setControlError(apiErrorMessage(err, t("errorGeneric")));
@@ -149,7 +178,7 @@ export function PatientLiveView() {
         setBusy(false);
       }
     },
-    [patient, generator, t, clearSessionUi],
+    [patient, generator, t, clearSessionUi, setGenerator],
   );
 
   const onThresholdCommit = useCallback(
@@ -167,7 +196,7 @@ export function PatientLiveView() {
         setBusy(false);
       }
     },
-    [patient, t],
+    [patient, t, setGenerator],
   );
 
   const onAck = useCallback(

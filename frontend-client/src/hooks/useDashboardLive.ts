@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { PatientSummary, RiskStatus } from "../types";
 import {
   getSharedStompClient,
@@ -15,11 +15,29 @@ export interface LiveCardState {
 export function useDashboardLive(patients: PatientSummary[]) {
   const [live, setLive] = useState<Record<string, LiveCardState>>({});
 
+  const patientKey = useMemo(
+    () =>
+      patients
+        .map((p) => `${p.id}:${p.telemetryToken}`)
+        .sort()
+        .join("|"),
+    [patients],
+  );
+
   useEffect(() => {
     if (patients.length === 0) return;
 
     const client = getSharedStompClient();
     const unsubs: Array<() => void> = [];
+    const knownIds = new Set(patients.map((p) => p.id));
+
+    setLive((prev) => {
+      const next: Record<string, LiveCardState> = {};
+      for (const id of knownIds) {
+        if (prev[id]) next[id] = prev[id];
+      }
+      return next;
+    });
 
     for (const patient of patients) {
       const token = patient.telemetryToken;
@@ -29,7 +47,10 @@ export function useDashboardLive(patients: PatientSummary[]) {
             const msg = JSON.parse(body) as {
               risk_status?: string;
               sqi?: number;
+              window_ready?: boolean;
             };
+
+            if (msg.window_ready === false) return;
             setLive((prev) => ({
               ...prev,
               [patient.id]: {
@@ -49,7 +70,8 @@ export function useDashboardLive(patients: PatientSummary[]) {
             const msg = JSON.parse(body) as {
               analysis?: { hr_bpm?: number; sqi?: number; window_ready?: boolean };
             };
-            if (!msg.analysis) return;
+
+            if (!msg.analysis?.window_ready) return;
             setLive((prev) => ({
               ...prev,
               [patient.id]: {
@@ -68,7 +90,8 @@ export function useDashboardLive(patients: PatientSummary[]) {
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [patients]);
+
+  }, [patientKey]);
 
   return live;
 }
