@@ -1,6 +1,4 @@
-# ---------------------------------------------------------------------------
-# Local / private materials (specs, editor config, scratch notes)
-# ---------------------------------------------------------------------------
+# Local / private materials
 private/
 .idea/
 .vscode/
@@ -8,36 +6,24 @@ private/
 *.plan.md
 code_artifact*.md
 *_artifact*.md
-# Editor / local agent workspaces (never commit)
+
+# Local IDE / editor workspaces (never commit)
 .cursor/
 .cursorrules
 .cursorignore
 .cursorindexingignore
-.claude/
-.codex/
-.continue/
-.aider*
-.windsurf/
-AGENTS.md
-CLAUDE.md
 
-# ---------------------------------------------------------------------------
 # OS junk
-# ---------------------------------------------------------------------------
 .DS_Store
 Thumbs.db
 Desktop.ini
 
-# ---------------------------------------------------------------------------
 # Environment / secrets
-# ---------------------------------------------------------------------------
 .env
 .env.*
 !.env.example
 
-# ---------------------------------------------------------------------------
 # Python
-# ---------------------------------------------------------------------------
 __pycache__/
 *.py[cod]
 *$py.class
@@ -56,23 +42,19 @@ htmlcov/
 venv/
 env/
 
-# ---------------------------------------------------------------------------
 # Node / frontend
-# ---------------------------------------------------------------------------
 node_modules/
 frontend-client/dist/
 frontend-client/.vite/
 *.log
 npm-debug.log*
 
-# ---------------------------------------------------------------------------
-# Datasets & large binary artifacts (keep sources; data lives outside VCS)
-# ---------------------------------------------------------------------------
+# Datasets & large binary artifacts
 data/raw/
 data/processed/
 *.npz
 
-# Model weights are large; keep a note in README how to obtain them locally.
+# Model weights (see README for local placement)
 models/*.onnx
 models/*.pt
 models/*.pth
@@ -82,17 +64,16 @@ ai-dsp-service/models/*.pth
 !ai-dsp-service/models/.gitkeep
 !models/.gitkeep
 
-# ---------------------------------------------------------------------------
-# Generated report JSON (Markdown summaries under reports/ may be committed)
-# ---------------------------------------------------------------------------
+# Generated report JSON
 reports/*_metrics.json
 reports/chapter3_metrics.md
 reports/baseline_test_with_new_model.json
 reports/legacy_test_with_v2_model.json
 reports/*_with_*_model.json
 
-# ---------------------------------------------------------------------------
 # Docker / local runtime leftovers
-# ---------------------------------------------------------------------------
 docker-data/
 *.pid
+
+# k6 load-test exports
+load-tests/results/
