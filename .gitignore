@@ -7,12 +7,6 @@ private/
 code_artifact*.md
 *_artifact*.md
 
-# Local IDE / editor workspaces (never commit)
-.cursor/
-.cursorrules
-.cursorignore
-.cursorindexingignore
-
 # OS junk
 .DS_Store
 Thumbs.db
@@ -52,6 +46,7 @@ npm-debug.log*
 # Datasets & large binary artifacts
 data/raw/
 data/processed/
+data/external/
 *.npz
 
 # Model weights (see README for local placement)
@@ -75,5 +70,10 @@ reports/*_with_*_model.json
 docker-data/
 *.pid
 
-# k6 load-test exports
+# Java / Maven
+core-service/target/
+**/target/
+*.class
+
+# Load-test exports
 load-tests/results/

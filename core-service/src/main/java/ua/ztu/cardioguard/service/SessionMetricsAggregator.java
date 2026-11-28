@@ -22,7 +22,6 @@ import ua.ztu.cardioguard.config.CardioguardProperties;
 import ua.ztu.cardioguard.domain.ClinicalAlert;
 import ua.ztu.cardioguard.domain.PatientProfile;
 import ua.ztu.cardioguard.repository.ClinicalAlertRepository;
-
 @Service
 public class SessionMetricsAggregator {
 

@@ -142,7 +142,6 @@ export function runStompSubscriptions(wsUrl, destinations, opts) {
       try {
         socket.send(buildFrame('DISCONNECT', { receipt: 'bye-1' }));
       } catch (_) {
-        
       }
       socket.close();
     }, durationMs);

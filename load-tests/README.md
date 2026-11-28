@@ -1,4 +1,4 @@
-# Навантажувальне тестування CardioGuard-RPM (k6)
+﻿# Навантажувальне тестування CardioGuard-RPM (k6)
 
 Мета експерименту — виміряти поведінку demo-контуру під concurrent навантаженням лікаря (REST) і realtime fan-out (STOMP), з урахуванням **SessionManager** (кілька `telemetry_token` зі своїм ECG).
 

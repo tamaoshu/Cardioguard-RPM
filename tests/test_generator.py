@@ -1,4 +1,5 @@
 
+
 from __future__ import annotations
 
 import asyncio
@@ -19,7 +20,6 @@ def test_sampling_frequency_batch_length() -> None:
     batch = engine.generate_batch(n)
     assert batch.samples.shape == (n,)
     assert batch.samples.dtype == np.float64
-
     assert abs(n / engine.sample_rate - 0.5) < 1e-12
 
 def test_afib_rr_variance_exceeds_normal() -> None:

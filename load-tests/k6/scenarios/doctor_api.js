@@ -115,7 +115,6 @@ export default function (data) {
         'start accepted': () => controlBody && controlBody.accepted === true,
       });
       if (startOk) startsOk.add(1);
-
       http.post(
         `${BASE_URL}/api/telemetry/${created.id}/control`,
         JSON.stringify({ command: 'STOP_GENERATOR' }),

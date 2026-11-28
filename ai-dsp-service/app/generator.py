@@ -1,4 +1,5 @@
 
+
 from __future__ import annotations
 
 import asyncio
@@ -19,7 +20,7 @@ DEFAULT_NOISE_LEVEL: Final[float] = 0.02
 NOISE_LABEL_THRESHOLD: Final[float] = 0.35
 MOTION_SPIKE_PROB: Final[float] = 0.002
 MOTION_SPIKE_AMP: Final[float] = 3.5
-DRIFT_FREQ_HZ: Final[float] = 0.25  # частота «дихального» дрейфу бази
+DRIFT_FREQ_HZ: Final[float] = 0.25  
 DRIFT_AMP: Final[float] = 0.15
 
 RhythmType = Literal["normal", "afib", "bradycardia", "tachycardia"]
@@ -56,6 +57,7 @@ RESAMPLE_DOWN: Final[int] = 18
 MITBIH_TARGET_PEAK: Final[float] = 1.5
 
 def _normalize_mitbih_amplitude(signal: np.ndarray) -> np.ndarray:
+    
     arr = np.asarray(signal, dtype=np.float64)
     demeaned = arr - float(np.mean(arr))
     peak = float(np.max(np.abs(demeaned))) if demeaned.size else 0.0
@@ -65,6 +67,7 @@ def _normalize_mitbih_amplitude(signal: np.ndarray) -> np.ndarray:
 
 @dataclass(frozen=True)
 class SignalBatch:
+    
 
     samples: np.ndarray
     ground_truth_label: str
@@ -72,6 +75,7 @@ class SignalBatch:
 
 @dataclass
 class SyntheticParams:
+    
 
     bpm: float = DEFAULT_BPM
     rhythm_type: RhythmType = "normal"
@@ -79,6 +83,7 @@ class SyntheticParams:
     baseline_drift: bool = False
 
     def clamped(self) -> SyntheticParams:
+        
         rhythm = self.rhythm_type if self.rhythm_type in VALID_RHYTHMS else "normal"
         bpm = float(np.clip(self.bpm, 40.0, 180.0))
         if rhythm == "bradycardia":
@@ -96,6 +101,7 @@ class SyntheticParams:
         )
 
     def as_dict(self) -> dict[str, Any]:
+        
         c = self.clamped()
         return {
             "bpm": float(c.bpm),
@@ -105,23 +111,28 @@ class SyntheticParams:
         }
 
 class BaseSignalSource(ABC):
+    
 
     @abstractmethod
     async def next_batch(self, n: int) -> SignalBatch:
         pass
+        
 
     @abstractmethod
     async def update_params(self, **kwargs: Any) -> None:
         pass
+        
 
     @abstractmethod
     def status(self) -> dict[str, Any]:
         pass
+        
 
 def _gaussian_sum(
     t_rel: np.ndarray,
     components: tuple[tuple[float, float, float], ...] = BEAT_GAUSSIANS,
 ) -> np.ndarray:
+    
     y = np.zeros_like(t_rel, dtype=np.float64)
     for amp, mu, sigma in components:
         sig = max(float(sigma), 1e-6)
@@ -134,6 +145,7 @@ def resolve_ground_truth(
     *,
     force_noise: bool = False,
 ) -> GroundTruthLabel:
+    
     if force_noise or float(noise_level) >= NOISE_LABEL_THRESHOLD:
         return "noise"
     if rhythm_type == "afib":
@@ -141,9 +153,10 @@ def resolve_ground_truth(
     return "normal"
 
 def _load_mitbih_csv(record_id: int, raw_dir: Path) -> np.ndarray:
+    
     path = raw_dir / f"{record_id}.csv"
     if not path.is_file():
-
+        
         path = raw_dir / f"{record_id:03d}.csv"
     if not path.is_file():
         raise FileNotFoundError(f"MIT-BIH CSV not found for record {record_id}: {path}")
@@ -156,7 +169,7 @@ def _load_mitbih_csv(record_id: int, raw_dir: Path) -> np.ndarray:
             col = data.dtype.names[names.index(candidate)]
             break
     if col is None:
-
+        
         if len(names) < 2:
             raise ValueError(f"Cannot locate MLII column in {path}")
         col = data.dtype.names[1]
@@ -168,6 +181,7 @@ def _load_mitbih_csv(record_id: int, raw_dir: Path) -> np.ndarray:
     return _normalize_mitbih_amplitude(np.asarray(resampled, dtype=np.float64))
 
 def try_load_dataset_records(raw_dir: Path | None) -> dict[str, np.ndarray] | None:
+    
     if raw_dir is None or not raw_dir.is_dir():
         return None
     records: dict[str, np.ndarray] = {}
@@ -181,6 +195,7 @@ def try_load_dataset_records(raw_dir: Path | None) -> dict[str, np.ndarray] | No
         return None
 
 class SyntheticSignalEngine(BaseSignalSource):
+    
 
     def __init__(
         self,
@@ -203,9 +218,11 @@ class SyntheticSignalEngine(BaseSignalSource):
 
     @property
     def params(self) -> SyntheticParams:
+        
         return self._params
 
     def status(self) -> dict[str, Any]:
+        
         p = self._params
         return {
             "mode": "synthetic",
@@ -216,6 +233,7 @@ class SyntheticSignalEngine(BaseSignalSource):
         }
 
     async def update_params(self, **kwargs: Any) -> None:
+        
         async with self._lock:
             current = self._params
             bpm = kwargs.get("bpm", current.bpm)
@@ -239,6 +257,7 @@ class SyntheticSignalEngine(BaseSignalSource):
             ).clamped()
 
     def _rr_seconds(self, params: SyntheticParams) -> float:
+        
         mean_rr = 60.0 / max(float(params.bpm), 1.0)
         if params.rhythm_type == "afib":
             sigma_frac = 0.25
@@ -254,6 +273,7 @@ class SyntheticSignalEngine(BaseSignalSource):
         return rr
 
     def _advance_peak_scheduler(self, end_sample: float, params: SyntheticParams) -> None:
+        
         margin = 0.5 * float(self.sample_rate)
         while self._next_peak_sample <= end_sample + margin:
             self._recent_peaks.append(self._next_peak_sample)
@@ -263,6 +283,7 @@ class SyntheticSignalEngine(BaseSignalSource):
         self._recent_peaks = [p for p in self._recent_peaks if p >= cutoff]
 
     def generate_batch(self, n: int) -> SignalBatch:
+        
         if n < 1:
             raise ValueError(f"n must be >= 1, got {n}")
 
@@ -313,11 +334,13 @@ class SyntheticSignalEngine(BaseSignalSource):
         )
 
     async def next_batch(self, n: int) -> SignalBatch:
+        
         async with self._lock:
             return self.generate_batch(n)
 
 @dataclass
 class DatasetReplaySource(BaseSignalSource):
+    
 
     records: dict[str, np.ndarray]
     profile_record_ids: dict[str, int]
@@ -342,7 +365,7 @@ class DatasetReplaySource(BaseSignalSource):
         self.current_profile = self.initial_profile
         self._active_stream_profile = self.initial_profile
         self.cursors = {name: 0 for name in self.records}
-
+        
         self._noise_scales = {
             name: float(max(0.05, 0.05 * float(np.std(sig))))
             for name, sig in self.records.items()
@@ -354,6 +377,7 @@ class DatasetReplaySource(BaseSignalSource):
         self._rng = np.random.default_rng(self.seed)
 
     async def seed_continuity(self, last_sample: float | None) -> None:
+        
         async with self._lock:
             self.last_emitted_sample = (
                 float(last_sample) if last_sample is not None else None
@@ -361,6 +385,7 @@ class DatasetReplaySource(BaseSignalSource):
             self._pending_continuity = last_sample is not None
 
     def status(self) -> dict[str, Any]:
+        
         return {
             "mode": "dataset",
             "current_profile": self.current_profile,
@@ -372,6 +397,7 @@ class DatasetReplaySource(BaseSignalSource):
         }
 
     async def update_params(self, **kwargs: Any) -> None:
+        
         async with self._lock:
             if "profile" in kwargs and kwargs["profile"] is not None:
                 profile = kwargs["profile"]
@@ -392,6 +418,7 @@ class DatasetReplaySource(BaseSignalSource):
                 self.noise_level = float(np.clip(level, 0.0, 1.0))
 
     def _pull_raw(self, profile: str, n: int) -> np.ndarray:
+        
         signal = self.records[profile]
         length = int(signal.size)
         cursor = int(self.cursors[profile]) % length
@@ -409,6 +436,7 @@ class DatasetReplaySource(BaseSignalSource):
         return batch
 
     def _apply_noise(self, profile: str, samples: np.ndarray) -> np.ndarray:
+        
         level = float(self.noise_level)
         if level <= 0.0:
             return samples
@@ -421,6 +449,7 @@ class DatasetReplaySource(BaseSignalSource):
         return samples + noise + drift
 
     async def next_batch(self, n: int) -> SignalBatch:
+        
         if n < 1:
             raise ValueError(f"n must be >= 1, got {n}")
 
@@ -447,6 +476,7 @@ class DatasetReplaySource(BaseSignalSource):
             )
 
 class SessionGenerator:
+    
 
     def __init__(
         self,
@@ -463,7 +493,6 @@ class SessionGenerator:
         loaded = records if records is not None else try_load_dataset_records(raw_dir)
         self._dataset: DatasetReplaySource | None = None
         if loaded is not None:
-
             self._dataset = DatasetReplaySource(
                 records=loaded,
                 profile_record_ids=dict(PROFILE_RECORDS),
@@ -473,13 +502,16 @@ class SessionGenerator:
 
     @property
     def mode(self) -> SourceMode:
+        
         return self._mode
 
     @property
     def running(self) -> bool:
+        
         return self._running
 
     def status(self) -> dict[str, Any]:
+        
         active = self._active_source()
         payload = active.status() if active is not None else {}
         payload.update(
@@ -497,14 +529,17 @@ class SessionGenerator:
         return self._synthetic
 
     async def start(self) -> None:
+        
         async with self._lock:
             self._running = True
 
     async def stop(self) -> None:
+        
         async with self._lock:
             self._running = False
 
     async def set_mode(self, mode: SourceMode) -> None:
+        
         bridge: float | None = None
         need_bridge = False
         async with self._lock:
@@ -528,6 +563,7 @@ class SessionGenerator:
         baseline_drift: bool | None,
         profile: str | None,
     ) -> None:
+        
         if mode is not None:
             await self.set_mode(mode)
 
@@ -570,6 +606,7 @@ class SessionGenerator:
         baseline_drift: bool | None = None,
         profile: str | None = None,
     ) -> dict[str, Any]:
+        
         if command == "STOP_GENERATOR":
             await self.stop()
         elif command == "START_GENERATOR":
@@ -599,6 +636,7 @@ class SessionGenerator:
         return self.status()
 
     async def next_batch(self, n: int = 10) -> SignalBatch:
+        
         if not self._running:
             raise RuntimeError("Generator is stopped")
         batch = await self._active_source().next_batch(n)

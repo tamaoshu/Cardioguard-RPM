@@ -75,7 +75,6 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
     if (!telemetryToken) return;
 
     const client = getSharedStompClient();
-
     setState({
       connected: client.isConnected(),
       raw: [],
@@ -97,14 +96,12 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
         setState((prev) => {
           const analysis = msg.analysis ?? null;
           const windowReady = Boolean(analysis?.window_ready);
-
           const latchedAnalysis = windowReady ? analysis : prev.analysis;
           const nextSource = msg.signal_source ?? prev.signalSource;
           const sourceChanged =
             nextSource != null &&
             prev.signalSource != null &&
             nextSource !== prev.signalSource;
-
           const rawBase = sourceChanged ? [] : prev.raw;
           const filteredBase = sourceChanged ? [] : prev.filtered;
           return {
@@ -148,8 +145,7 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
           onWindowReadyRef.current?.(msg);
         }
       } catch {
-        
-      }
+  }
     });
 
     const unsubRisk = client.subscribe(riskDestination(telemetryToken), (body) => {
@@ -166,8 +162,7 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
           };
         });
       } catch {
-        
-      }
+  }
     });
 
     const unsubAlerts = client.subscribe(alertsDestination(telemetryToken), (body) => {
@@ -178,8 +173,7 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
           return { ...prev, alerts: [alert, ...prev.alerts] };
         });
       } catch {
-        
-      }
+  }
     });
 
     const poll = window.setInterval(() => {

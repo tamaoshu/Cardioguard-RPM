@@ -15,6 +15,7 @@ export interface LiveCardState {
 export function useDashboardLive(patients: PatientSummary[]) {
   const [live, setLive] = useState<Record<string, LiveCardState>>({});
 
+  
   const patientKey = useMemo(
     () =>
       patients
@@ -49,7 +50,7 @@ export function useDashboardLive(patients: PatientSummary[]) {
               sqi?: number;
               window_ready?: boolean;
             };
-
+            
             if (msg.window_ready === false) return;
             setLive((prev) => ({
               ...prev,
@@ -60,8 +61,7 @@ export function useDashboardLive(patients: PatientSummary[]) {
               },
             }));
           } catch {
-            
-          }
+  }
         }),
       );
       unsubs.push(
@@ -70,7 +70,7 @@ export function useDashboardLive(patients: PatientSummary[]) {
             const msg = JSON.parse(body) as {
               analysis?: { hr_bpm?: number; sqi?: number; window_ready?: boolean };
             };
-
+            
             if (!msg.analysis?.window_ready) return;
             setLive((prev) => ({
               ...prev,
@@ -81,8 +81,7 @@ export function useDashboardLive(patients: PatientSummary[]) {
               },
             }));
           } catch {
-            
-          }
+  }
         }),
       );
     }
@@ -90,7 +89,7 @@ export function useDashboardLive(patients: PatientSummary[]) {
     return () => {
       unsubs.forEach((u) => u());
     };
-
+    
   }, [patientKey]);
 
   return live;

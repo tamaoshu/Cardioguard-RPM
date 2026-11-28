@@ -8,7 +8,6 @@ export const options = {
   duration: __ENV.DURATION || '30s',
   thresholds: {
     http_req_failed: ['rate<0.01'],
-
     'http_req_duration{name:auth_login}': ['p(95)<2000'],
     'http_req_duration{name:patients_list}': ['p(95)<800'],
     checks: ['rate>0.99'],

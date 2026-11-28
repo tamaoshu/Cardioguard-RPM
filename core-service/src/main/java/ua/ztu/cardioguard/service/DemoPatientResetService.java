@@ -13,7 +13,6 @@ import ua.ztu.cardioguard.repository.ClinicalAlertRepository;
 import ua.ztu.cardioguard.repository.ClinicalReportRepository;
 import ua.ztu.cardioguard.security.Auditable;
 import ua.ztu.cardioguard.security.UserPrincipal;
-
 @Service
 public class DemoPatientResetService {
 

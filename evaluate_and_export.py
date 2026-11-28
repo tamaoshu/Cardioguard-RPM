@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import argparse
@@ -36,13 +35,13 @@ from train import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_CHECKPOINT: Final[Path] = Path("models/model_best.pt")
-DEFAULT_ONNX: Final[Path] = Path("models/cardio_model.onnx")
+DEFAULT_ONNX: Final[Path] = Path("models/cardio_cnn_lstm.onnx")
 DEFAULT_TEST_NPZ: Final[Path] = Path("data/processed/dataset_test.npz")
 DEFAULT_REPORT: Final[Path] = Path("reports/chapter3_metrics.md")
 DEFAULT_JSON: Final[Path] = Path("reports/chapter3_metrics.json")
 WARMUP_RUNS: Final[int] = 20
 BENCH_RUNS: Final[int] = 200
-REALTIME_BUDGET_MS: Final[float] = 50.0
+REALTIME_BUDGET_MS: Final[float] = 25.0
 
 def load_checkpoint(
     path: Path,
@@ -340,7 +339,6 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     args.report_md.parent.mkdir(parents=True, exist_ok=True)
     md = render_markdown(results)
     args.report_md.write_text(md, encoding="utf-8")
-
     json_payload = {
         k: v
         for k, v in results.items()

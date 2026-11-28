@@ -1,4 +1,5 @@
 
+
 from __future__ import annotations
 
 import asyncio
@@ -39,6 +40,7 @@ def _configure_logging() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    
     _configure_logging()
     settings = get_settings()
     app.state.settings = settings
@@ -135,6 +137,7 @@ app.add_middleware(
 
 @app.get("/health")
 async def health() -> JSONResponse:
+    
     settings: Settings = app.state.settings
     sessions: SessionManager = app.state.sessions
     engine: CardioInferenceEngine = app.state.engine
@@ -162,6 +165,7 @@ async def health() -> JSONResponse:
 
 @app.get("/status")
 async def status() -> JSONResponse:
+    
     sessions: SessionManager = app.state.sessions
     return JSONResponse(
         {
@@ -176,6 +180,7 @@ async def post_control(
     telemetry_token: UUID,
     body: ControlRequestBody,
 ) -> dict[str, Any]:
+    
     sessions: SessionManager = app.state.sessions
     kafka: KafkaBridge | None = app.state.kafka
 
@@ -229,6 +234,7 @@ async def ws_telemetry_ingest(
     websocket: WebSocket,
     telemetry_token: UUID,
 ) -> None:
+    
     sessions: SessionManager = app.state.sessions
     await websocket.accept()
 
@@ -281,13 +287,14 @@ async def ws_telemetry_ingest(
 
 @app.post("/llm/soap", response_model=SoapResponseBody)
 async def post_llm_soap(body: SoapRequestBody) -> SoapResponseBody:
+    
     llm: LlmSoapAssistant = app.state.llm
     metrics = dict(body.session_metrics or {})
-
+    
     for banned in ("full_name", "patient_name", "email", "medical_history", "pii"):
         metrics.pop(banned, None)
     result = await llm.generate_soap(metrics)
     return SoapResponseBody(
         soap_summary_text=result["soap_summary_text"],
-        source=result["source"],  # type: ignore[arg-type]
+        source=result["source"],
     )

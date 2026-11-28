@@ -1,4 +1,4 @@
-# ai-dsp-service
+﻿# ai-dsp-service
 
 Мікросервіс потокової обробки ЕКГ/ППГ: синтез або відтворення MIT-BIH,
 смуговий фільтр Баттерворта, SQI, HRV, класифікація CNN–BiLSTM (ONNX Runtime),

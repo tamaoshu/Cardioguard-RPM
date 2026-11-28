@@ -1,4 +1,5 @@
 
+
 from __future__ import annotations
 
 import asyncio
@@ -28,6 +29,7 @@ logger = logging.getLogger(__name__)
 FeedMode = Literal["internal", "external"]
 
 class TelemetryPipeline:
+    
 
     def __init__(
         self,
@@ -61,9 +63,11 @@ class TelemetryPipeline:
 
     @property
     def running(self) -> bool:
+        
         return self._running
 
     async def start(self, *, feed_mode: FeedMode | None = None) -> None:
+        
         if feed_mode is not None:
             self.feed_mode = feed_mode
         if self._running:
@@ -85,6 +89,7 @@ class TelemetryPipeline:
         )
 
     async def stop(self) -> None:
+        
         self._running = False
         await self.generator.stop()
         for task in self._tasks:
@@ -97,6 +102,7 @@ class TelemetryPipeline:
         self._tasks.clear()
 
     async def set_feed_mode(self, mode: FeedMode) -> None:
+        
         previous = self.feed_mode
         self.feed_mode = mode
         if mode == "external":
@@ -112,6 +118,7 @@ class TelemetryPipeline:
             )
 
     async def handle_control_dict(self, payload: dict[str, Any]) -> None:
+        
         msg = ControlMessage.model_validate(payload)
         if msg.telemetry_token != self.telemetry_token:
             logger.debug(
@@ -122,6 +129,7 @@ class TelemetryPipeline:
         await self.apply_control(msg)
 
     async def apply_control(self, msg: ControlMessage) -> dict[str, Any]:
+        
         if msg.command in {
             "START_GENERATOR",
             "UPDATE_GENERATOR",
@@ -150,6 +158,7 @@ class TelemetryPipeline:
         return status
 
     async def _emit_loop(self) -> None:
+        
         interval = max(self.chunk_interval_ms, 1) / 1000.0
         while self._running:
             started = time.perf_counter()
@@ -162,6 +171,7 @@ class TelemetryPipeline:
             await asyncio.sleep(max(0.0, interval - elapsed))
 
     async def _tick(self) -> None:
+        
         batch = await self.generator.next_batch(self.chunk_size)
         raw_list = [float(x) for x in batch.samples.tolist()]
         signal_source: SignalSource = (
@@ -180,6 +190,7 @@ class TelemetryPipeline:
         ground_truth_label: str | None = None,
         timestamp_ms: int | None = None,
     ) -> None:
+        
         if self.feed_mode != "external":
             raise RuntimeError(
                 f"Session {self.telemetry_token} is not in external feed_mode"
@@ -200,6 +211,7 @@ class TelemetryPipeline:
         signal_source: SignalSource,
         timestamp_ms: int | None = None,
     ) -> None:
+        
         raw_list = [float(x) for x in samples]
         if not raw_list:
             return
@@ -295,6 +307,7 @@ class TelemetryPipeline:
             )
 
     def status_snapshot(self) -> dict[str, Any]:
+        
         return {
             "telemetry_token": str(self.telemetry_token),
             "feed_mode": self.feed_mode,

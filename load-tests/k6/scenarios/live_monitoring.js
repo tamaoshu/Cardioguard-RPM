@@ -47,7 +47,6 @@ function startGenerators(headers, patients) {
   const started = [];
   for (let i = 0; i < patients.length; i++) {
     const p = patients[i];
-
     const rhythms = ['NORMAL', 'AFIB', 'TACHYCARDIA'];
     const res = http.post(
       `${BASE_URL}/api/telemetry/${p.id}/control`,
@@ -73,7 +72,6 @@ function startGenerators(headers, patients) {
       telemetryToken: p.telemetryToken,
     });
   }
-
   sleep(3);
   return started;
 }
@@ -114,8 +112,8 @@ export function setup() {
   if (healthBody && healthBody.active_count >= healthBody.max_sessions) {
     throw new Error(
       'DSP at MAX_SESSIONS (' +
-        healthBody.active_count +
-        '). Restart ai-dsp-service or STOP unused generators before live_monitoring.',
+      healthBody.active_count +
+      '). Restart ai-dsp-service or STOP unused generators before live_monitoring.',
     );
   }
 

@@ -1,4 +1,4 @@
-# core-service
+﻿# core-service
 
 Мікросервіс бізнес-логіки CardioGuard-RPM (Java 21 / Spring Boot 3.3):
 

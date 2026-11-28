@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import asyncio
@@ -22,7 +21,6 @@ class SessionCapacityError(RuntimeError):
     pass
 
 class SessionManager:
-
     def __init__(
         self,
         *,
@@ -49,12 +47,15 @@ class SessionManager:
 
     @property
     def session_count(self) -> int:
+        
         return len(self._sessions)
 
     def get(self, token: UUID) -> TelemetryPipeline | None:
+        
         return self._sessions.get(token)
 
     async def start_control_loop(self) -> None:
+        
         if self.kafka is None:
             return
         if self._control_task is not None and not self._control_task.done():
@@ -65,6 +66,7 @@ class SessionManager:
         )
 
     async def stop_control_loop(self) -> None:
+        
         if self._control_task is None:
             return
         self._control_task.cancel()
@@ -75,6 +77,7 @@ class SessionManager:
         self._control_task = None
 
     def _build_pipeline(self, token: UUID, feed_mode: FeedMode) -> TelemetryPipeline:
+        
         seed = (token.int ^ 0xC0FFEE) % (2**31 - 1)
         generator = SessionGenerator(
             records=self.dataset_records,
@@ -99,6 +102,7 @@ class SessionManager:
         *,
         feed_mode: FeedMode,
     ) -> TelemetryPipeline:
+        
         async with self._lock:
             existing = self._sessions.get(token)
             if existing is not None:
@@ -123,6 +127,7 @@ class SessionManager:
             return pipeline
 
     async def stop_session(self, token: UUID) -> bool:
+        
         async with self._lock:
             pipeline = self._sessions.pop(token, None)
         if pipeline is None:
@@ -131,6 +136,7 @@ class SessionManager:
         return True
 
     async def stop_all(self) -> None:
+        
         await self.stop_control_loop()
         async with self._lock:
             tokens = list(self._sessions.keys())
@@ -138,6 +144,7 @@ class SessionManager:
             await self.stop_session(token)
 
     async def dispatch_control(self, payload: dict[str, Any]) -> None:
+        
         try:
             msg = ControlMessage.model_validate(payload)
         except Exception:
@@ -170,9 +177,11 @@ class SessionManager:
         await pipeline.apply_control(msg)
 
     def list_status(self) -> list[dict[str, Any]]:
+        
         return [p.status_snapshot() for p in self._sessions.values()]
 
     def aggregate_health(self) -> dict[str, Any]:
+        
         sessions = self.list_status()
         packets = sum(int(s.get("packets_published", 0)) for s in sessions)
         return {

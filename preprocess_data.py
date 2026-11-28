@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import argparse
@@ -19,16 +18,16 @@ FS_ORIG: Final[int] = 360
 FS_TARGET: Final[int] = 100
 WINDOW_SEC: Final[float] = 10.0
 STEP_SEC: Final[float] = 2.0
-WINDOW_SAMPLES: Final[int] = int(WINDOW_SEC * FS_TARGET)  # 1000
-STEP_SAMPLES: Final[int] = int(STEP_SEC * FS_TARGET)  # 200
+WINDOW_SAMPLES: Final[int] = int(WINDOW_SEC * FS_TARGET)  
+STEP_SAMPLES: Final[int] = int(STEP_SEC * FS_TARGET)  
 RESAMPLE_UP: Final[int] = 5
-RESAMPLE_DOWN: Final[int] = 18  # 360 * 5 / 18 = 100
+RESAMPLE_DOWN: Final[int] = 18  
 
 FILTER_ORDER: Final[int] = 4
 F_LOW: Final[float] = 0.5
 F_HIGH: Final[float] = 8.0
 BURN_IN_SEC: Final[float] = 2.0
-BURN_IN_SAMPLES: Final[int] = int(BURN_IN_SEC * FS_TARGET)  # 200
+BURN_IN_SAMPLES: Final[int] = int(BURN_IN_SEC * FS_TARGET)  
 ZSCORE_EPS: Final[float] = 1e-8
 
 ADC_PEAK_THRESHOLD: Final[float] = 50.0
@@ -36,11 +35,10 @@ ADC_MAX: Final[float] = 2047.0
 MV_MAX: Final[float] = 5.0
 FLAT_STD_EPS: Final[float] = 1e-6
 
-NOISE_DILATE_SAMPLES: Final[int] = 50  # ±0.5 s coverage per Noise marker
-AFIB_DILATE_SAMPLES: Final[int] = 25  # ±0.25 s coverage per sparse AFib beat
-NOISE_FRAC_MIN: Final[float] = 0.10  # >=10% dilated Noise coverage -> Noise
-AFIB_FRAC_MIN: Final[float] = 0.05  # >=5% dilated AFib coverage -> AFib
-
+NOISE_DILATE_SAMPLES: Final[int] = 50
+AFIB_DILATE_SAMPLES: Final[int] = 25
+NOISE_FRAC_MIN: Final[float] = 0.10
+AFIB_FRAC_MIN: Final[float] = 0.05
 AMBIGUOUS_NOISE_FRAC: Final[float] = 0.10
 AMBIGUOUS_AFIB_FRAC: Final[float] = 0.20
 
@@ -197,6 +195,7 @@ def _normalize_column_name(name: str) -> str:
     return str(name).strip().strip("'").strip('"').strip()
 
 def load_ecg_signal(csv_path: Path) -> np.ndarray:
+    
     df = pd.read_csv(csv_path)
     df.columns = [_normalize_column_name(c) for c in df.columns]
 
@@ -228,7 +227,6 @@ def load_annotations(txt_path: Path) -> pd.DataFrame:
             line = raw.strip()
             if not line:
                 continue
-
             if line_no == 1 and "Sample" in line and "Type" in line:
                 continue
             match = _ANN_LINE_RE.match(line)
@@ -328,13 +326,11 @@ def build_sample_label_timeline(
         elif typ in AFIB_BEATS:
             labels[idx] = LABEL_AFIB
         elif typ in NORMAL_BEATS:
-
             if active_rhythm_label == LABEL_AFIB:
                 labels[idx] = LABEL_AFIB
             else:
                 labels[idx] = LABEL_NORMAL
         else:
-
             labels[idx] = active_rhythm_label
 
         cursor = idx + 1
@@ -369,7 +365,6 @@ def _dilated_coverage(mask: np.ndarray, dilate: int) -> float:
     idx = np.flatnonzero(mask)
     covered = np.zeros(mask.shape[0], dtype=bool)
     width = 2 * dilate + 1
-
     impulse = mask.astype(np.float32)
     kernel = np.ones(width, dtype=np.float32)
     covered = np.convolve(impulse, kernel, mode="same") > 0

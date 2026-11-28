@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import argparse
@@ -66,7 +65,7 @@ def _ensure_out_dir(path: Path) -> Path:
     return path
 
 _MITBIH_ADC_BASELINE: Final[float] = 1024.0
-_MITBIH_ADC_GAIN: Final[float] = 200.0  # adu / mV
+_MITBIH_ADC_GAIN: Final[float] = 200.0
 
 def _adc_to_mv(signal_adc: np.ndarray) -> np.ndarray:
     return (np.asarray(signal_adc, dtype=np.float64) - _MITBIH_ADC_BASELINE) / (
@@ -254,7 +253,6 @@ def generate_confusion_matrix_report(
 def _synthetic_ecg(n: int, fs: float = float(FS), seed: int = 0) -> np.ndarray:
     rng = np.random.default_rng(seed)
     t = np.arange(n, dtype=np.float64) / fs
-
     hr_hz = 1.2
     qrs = np.exp(-((t % (1.0 / hr_hz) - 0.08) ** 2) / (2 * 0.004**2))
     baseline = 0.15 * np.sin(2.0 * np.pi * 0.2 * t)
@@ -271,11 +269,10 @@ async def _simulate_backpressure(
     overload_end_s: float = 18.0,
     process_every_s: float = 2.0,
 ) -> dict[str, np.ndarray]:
-
     from backend.buffer import CAPACITY, ECGRingBuffer
 
     buf = ECGRingBuffer(capacity=CAPACITY)
-    bytes_per_sample = 8  # float64 in the Python deque payload
+    bytes_per_sample = 8
 
     t_points: list[float] = []
     arrival_rate: list[float] = []
@@ -303,12 +300,11 @@ async def _simulate_backpressure(
         t_points.append(sim_t)
         arrival_rate.append(rate)
         buffer_samples.append(buf.count)
-        buffer_bytes.append(buf.count * bytes_per_sample / 1024.0)  # KiB
+        buffer_bytes.append(buf.count * bytes_per_sample / 1024.0)
 
         if buf.is_ready() and sim_t >= next_process_t:
             t0 = time.perf_counter()
             _ = await buf.get_inference_window()
-
             await buf.consume_step()
             lat = (time.perf_counter() - t0) * 1000.0
             latency_ms.append(lat)
@@ -367,7 +363,6 @@ def generate_backpressure_latency(out_path: Path) -> Path:
     ax1b = ax1.twinx()
     ax1b.set_ylabel("Samples in buffer")
     ax1b.set_ylim(0, CAPACITY * 1.15)
-
     ax1b.spines["top"].set_visible(False)
 
     ax2 = fig.add_subplot(gs[2], sharex=ax0)
@@ -433,7 +428,7 @@ def generate_all(
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Generate internship-report figures into docs/figures/."
+        description="Generate thesis figures into docs/figures/."
     )
     parser.add_argument(
         "--out-dir",

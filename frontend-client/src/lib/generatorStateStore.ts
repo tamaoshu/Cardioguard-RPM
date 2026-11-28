@@ -19,7 +19,6 @@ function writeAll(map: StoreMap): void {
   try {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(map));
   } catch {
-    
   }
 }
 

@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import numpy as np
@@ -18,7 +17,6 @@ from app.kafka_io import BackpressureQueue
 async def test_ring_buffer_produces_window() -> None:
     buf = ECGRingBuffer()
     engine = SyntheticSignalEngine(params=SyntheticParams(bpm=75, rhythm_type="normal"))
-
     for _ in range(14):
         batch = engine.generate_batch(100)
         await buf.append_samples(batch.samples.tolist())
@@ -57,7 +55,6 @@ def test_sqi_low_on_white_noise() -> None:
 
 def test_hrv_on_synthetic_normal() -> None:
     engine = SyntheticSignalEngine(params=SyntheticParams(bpm=75, rhythm_type="normal", noise_level=0.0))
-
     samples = engine.generate_batch(1000).samples
     norm = (samples - samples.mean()) / (samples.std() + 1e-8)
     metrics = compute_cardio_metrics(norm)

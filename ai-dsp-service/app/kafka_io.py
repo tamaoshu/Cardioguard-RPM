@@ -1,4 +1,5 @@
 
+
 from __future__ import annotations
 
 import asyncio
@@ -11,12 +12,13 @@ from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 
 logger = logging.getLogger(__name__)
 
-TOPIC_CONTROL: Final[str] = "telemetry.control"
-TOPIC_PROCESSED: Final[str] = "telemetry.processed"
-TOPIC_ALERTS: Final[str] = "telemetry.alerts"
-DEFAULT_QUEUE_SIZE: Final[int] = 200
+TOPIC_CONTROL: Final[str] = "telemetry.control" 
+TOPIC_PROCESSED: Final[str] = "telemetry.processed" 
+TOPIC_ALERTS: Final[str] = "telemetry.alerts" 
+DEFAULT_QUEUE_SIZE: Final[int] = 200 
 
 class BackpressureQueue:
+    
 
     def __init__(self, maxsize: int = DEFAULT_QUEUE_SIZE) -> None:
         if maxsize < 1:
@@ -27,9 +29,11 @@ class BackpressureQueue:
 
     @property
     def qsize(self) -> int:
+        
         return self._queue.qsize()
 
     async def put(self, item: Any) -> None:
+        
         if self._queue.full():
             try:
                 _ = self._queue.get_nowait()
@@ -44,12 +48,15 @@ class BackpressureQueue:
         await self._queue.put(item)
 
     async def get(self) -> Any:
+        
         return await self._queue.get()
 
     def task_done(self) -> None:
+        
         self._queue.task_done()
 
 class KafkaBridge:
+    
 
     def __init__(
         self,
@@ -65,6 +72,7 @@ class KafkaBridge:
         self._running = False
 
     async def start(self) -> None:
+        
         self._producer = AIOKafkaProducer(
             bootstrap_servers=self.bootstrap_servers,
             value_serializer=lambda v: json.dumps(v).encode("utf-8"),
@@ -86,6 +94,7 @@ class KafkaBridge:
         logger.info("Kafka bridge started (bootstrap=%s)", self.bootstrap_servers)
 
     async def stop(self) -> None:
+        
         self._running = False
         if self._control_task is not None:
             self._control_task.cancel()
@@ -115,6 +124,7 @@ class KafkaBridge:
             logger.exception("Control consumer crashed")
 
     async def publish_control(self, payload: dict[str, Any], key: str | None = None) -> None:
+        
         if self._producer is None:
             raise RuntimeError("Kafka producer is not started")
         await self._producer.send_and_wait(TOPIC_CONTROL, payload, key=key)
@@ -122,11 +132,13 @@ class KafkaBridge:
     async def publish_processed(
         self, payload: dict[str, Any], key: str | None = None
     ) -> None:
+        
         if self._producer is None:
             raise RuntimeError("Kafka producer is not started")
         await self._producer.send_and_wait(TOPIC_PROCESSED, payload, key=key)
 
     async def publish_alert(self, payload: dict[str, Any], key: str | None = None) -> None:
+        
         if self._producer is None:
             raise RuntimeError("Kafka producer is not started")
         await self._producer.send_and_wait(TOPIC_ALERTS, payload, key=key)
@@ -135,6 +147,7 @@ class KafkaBridge:
         self,
         handler: Callable[[dict[str, Any]], Awaitable[None]],
     ) -> None:
+        
         while self._running:
             item = await self.control_queue.get()
             try:

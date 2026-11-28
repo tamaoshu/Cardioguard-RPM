@@ -1,4 +1,5 @@
 
+
 from __future__ import annotations
 
 from typing import Any, Literal
@@ -18,6 +19,7 @@ ControlCommand = Literal[
 ]
 
 class GeneratorParams(BaseModel):
+    
 
     bpm: float | None = Field(default=None, ge=40.0, le=180.0)
     rhythm_type: RhythmType | None = None
@@ -29,6 +31,7 @@ class GeneratorParams(BaseModel):
     )
 
 class ControlMessage(BaseModel):
+    
 
     telemetry_token: UUID
     command: ControlCommand = "UPDATE_GENERATOR"
@@ -36,11 +39,13 @@ class ControlMessage(BaseModel):
     params: GeneratorParams = Field(default_factory=GeneratorParams)
 
 class WaveformChunk(BaseModel):
+    
 
     raw: list[float]
     filtered: list[float]
 
 class AnalysisBlock(BaseModel):
+    
 
     window_ready: bool
     hr_bpm: float = 0.0
@@ -57,6 +62,7 @@ class AnalysisBlock(BaseModel):
     alert_blocked: bool = False
 
 class ProcessedMessage(BaseModel):
+    
 
     telemetry_token: UUID
     timestamp_ms: int
@@ -65,9 +71,11 @@ class ProcessedMessage(BaseModel):
     signal_source: SignalSource = "synthetic"
 
     def to_kafka_dict(self) -> dict[str, Any]:
+        
         return self.model_dump(mode="json")
 
 class RawIngestPacket(BaseModel):
+    
 
     record_id: int = 0
     timestamp: float = Field(description="Unix time у секундах")
@@ -81,11 +89,12 @@ class RawIngestPacket(BaseModel):
         if not value:
             raise ValueError("samples must be non-empty")
         for sample in value:
-            if sample != sample:  # NaN
+            if sample != sample:
                 raise ValueError("samples contain NaN")
         return value
 
 def map_rhythm_to_internal(rhythm: str) -> str:
+    
     mapping = {
         "NORMAL": "normal",
         "AFIB": "afib",
@@ -102,6 +111,7 @@ def map_rhythm_to_internal(rhythm: str) -> str:
     return key
 
 def map_gt_to_contract(label: str) -> PredictedClass:
+    
     normalized = label.strip().lower()
     if normalized in {"afib", "arrhythmia"}:
         return "ARRHYTHMIA"
@@ -110,6 +120,7 @@ def map_gt_to_contract(label: str) -> PredictedClass:
     return "NORMAL"
 
 def map_pred_to_contract(class_name: str) -> PredictedClass:
+    
     normalized = class_name.strip().lower()
     if normalized in {"afib", "arrhythmia"}:
         return "ARRHYTHMIA"
@@ -118,6 +129,7 @@ def map_pred_to_contract(class_name: str) -> PredictedClass:
     return "NORMAL"
 
 class ControlRequestBody(BaseModel):
+    
 
     command: ControlCommand = "UPDATE_GENERATOR"
     mode: SourceMode | None = None
@@ -129,10 +141,12 @@ class ControlRequestBody(BaseModel):
         return value if value is not None else {}
 
 class SoapRequestBody(BaseModel):
+    
 
     session_metrics: dict[str, Any] = Field(default_factory=dict)
 
 class SoapResponseBody(BaseModel):
+    
 
     soap_summary_text: str
     source: Literal["ollama", "fallback"]

@@ -40,7 +40,6 @@ function persistUser(user: AuthUser | null): void {
     if (user) sessionStorage.setItem(USER_KEY, JSON.stringify(user));
     else sessionStorage.removeItem(USER_KEY);
   } catch {
-    
   }
 }
 

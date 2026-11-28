@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-
 public final class PostgresTestSupport {
 
     public static final String CONTAINER_NAME = "cardioguard-core-test-pg";
@@ -63,7 +62,6 @@ public final class PostgresTestSupport {
         try {
             run(List.of("docker", "rm", "-f", CONTAINER_NAME), 20);
         } catch (Exception ignored) {
-
         }
         started = false;
     }

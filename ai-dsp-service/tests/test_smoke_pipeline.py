@@ -51,7 +51,6 @@ async def test_pipeline_publishes_packets_without_broker() -> None:
     assert pipeline.packets_published == 160
     assert pipeline.last_analysis is not None
     analysis = pipeline.last_analysis["analysis"]
-
     assert buffer.is_ready()
     assert "probabilities" in analysis or analysis.get("window_ready") in {True, False}
 
@@ -75,7 +74,6 @@ def test_onnx_latency_budget() -> None:
 
     engine = CardioInferenceEngine(MODEL_PATH)
     window = np.zeros((1, 1, 1000), dtype=np.float32)
-
     for _ in range(10):
         engine.predict(window)
     latencies = [engine.predict(window).latency_ms for _ in range(50)]

@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -60,7 +59,6 @@ async def test_dataset_update_does_not_require_synthetic_defaults() -> None:
 
     gen = SessionGenerator(raw_dir=RAW_DIR)
     await gen.apply_control(command="START_GENERATOR", mode="dataset", profile="normal")
-
     await gen.apply_control(command="UPDATE_GENERATOR", mode="dataset", profile="noise")
     assert gen.status()["current_profile"] == "noise"
     assert float(gen.status()["noise_injection_level"]) == 0.0

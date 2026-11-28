@@ -1,4 +1,4 @@
-# CardioGuard-RPM
+﻿# CardioGuard-RPM
 
 Програмний комплекс інтелектуального аналізу біометричних часових рядів та
 дистанційного кардіологічного моніторингу пацієнтів.
@@ -70,7 +70,7 @@ STOMP: `ws://localhost:8080/ws` → `/topic/telemetry.<telemetry_token>`
 ### Frontend
 
 Після `docker compose up --build` UI доступний на http://localhost:3000
-(nginx проксіює `/api` і `/ws` на `core-service`).
+(nginx проксі `/api` і `/ws` на `core-service`).
 
 Локальна розробка SPA:
 
@@ -110,6 +110,7 @@ curl -H "Authorization: Bearer <accessToken>" \
 ```bash
 python scripts/load_backpressure.py
 ```
+
 
 ### Локальний запуск ai-dsp без брокера
 

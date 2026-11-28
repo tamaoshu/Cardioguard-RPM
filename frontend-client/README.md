@@ -1,4 +1,4 @@
-# frontend-client
+﻿# frontend-client
 
 SPA CardioGuard-RPM (React 19, TypeScript, Vite, Tailwind).
 

@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import argparse
@@ -19,7 +18,7 @@ F_HIGH: Final[float] = 8.0
 EPS: Final[float] = 1e-8
 WINDOW_SAMPLES: Final[int] = 1000
 BURN_IN_SEC: Final[float] = 2.0
-BURN_IN_SAMPLES: Final[int] = int(BURN_IN_SEC * FS)  # 200
+BURN_IN_SAMPLES: Final[int] = int(BURN_IN_SEC * FS)  
 
 REQUIRED_NPZ_KEYS: Final[tuple[str, ...]] = ("X", "y", "record_ids")
 
@@ -210,7 +209,6 @@ def generate_continuous_verification_plot(
     fs: float = FS,
     save_path: str | Path = "reports/dsp_filter_comparison.png",
 ) -> Path:
-
     from preprocess_data import load_ecg_signal, resample_signal
 
     if end_idx <= start_idx:

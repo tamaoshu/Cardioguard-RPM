@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import pytest
@@ -90,9 +89,7 @@ A (Assessment):
 
 P (Plan):
 Переглянути Ground Truth vs AI.
-73.3 must not pass solely because text contains unrelated/rounded 73."""
-    facts = normalize_session_facts(SAMPLE)
-    text = """S (Subjective):
+S (Subjective):
 Суб'єктивні дані відсутні, лише телеметрія.
 
 O (Objective):
@@ -103,17 +100,7 @@ A (Assessment):
 
 P (Plan):
 Переглянути Ground Truth vs AI.
-SQI-only sessions must still ground at least one core number."""
-    facts = normalize_session_facts(
-        {
-            "hr_bpm_mean": 0.0,
-            "sdnn_ms_mean": 0.0,
-            "sqi_mean": 0.85,
-            "window_count": 10,
-            "dominant_class": "NOISE",
-        }
-    )
-    ungrounded = """S (Subjective):
+S (Subjective):
 Суб'єктивні дані відсутні; доступна лише телеметрія стенду.
 
 O (Objective):

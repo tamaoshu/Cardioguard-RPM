@@ -1,4 +1,5 @@
 
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -8,6 +9,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
+    
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -54,4 +56,5 @@ class Settings(BaseSettings):
     llm_enabled: bool = Field(default=True, alias="LLM_ENABLED")
 
 def get_settings() -> Settings:
+    
     return Settings()

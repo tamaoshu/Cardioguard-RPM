@@ -49,7 +49,6 @@ function classMark(label: string): string {
       return "?";
   }
 }
-
 function toneForClass(label: string): string {
   switch (classKind(label)) {
     case "ARRHYTHMIA":

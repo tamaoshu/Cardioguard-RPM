@@ -65,8 +65,7 @@ public class PatientController {
     ) {
         return patientService.updateThreshold(patientId, request, principal);
     }
-
-    @DeleteMapping("/{patientId}/demo-records")
+@DeleteMapping("/{patientId}/demo-records")
     public Map<String, Object> clearDemoRecords(
             @PathVariable UUID patientId,
             @AuthenticationPrincipal UserPrincipal principal

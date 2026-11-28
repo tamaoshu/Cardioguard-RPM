@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import asyncio
@@ -30,9 +29,9 @@ VALID_RHYTHMS: Final[frozenset[str]] = frozenset(
 VALID_GROUND_TRUTH: Final[frozenset[str]] = frozenset({"normal", "afib", "noise"})
 
 BEAT_GAUSSIANS: Final[tuple[tuple[float, float, float], ...]] = (
-    (1.20, 0.000, 0.018),  # R (systolic)
-    (-0.25, 0.035, 0.022),  # S / dicrotic-like notch
-    (0.35, 0.180, 0.050),  # T (diastolic)
+    (1.20, 0.000, 0.018),
+    (-0.25, 0.035, 0.022),
+    (0.35, 0.180, 0.050),
 )
 
 PROFILE_GROUND_TRUTH: Final[dict[str, GroundTruthLabel]] = {
@@ -70,7 +69,7 @@ class SyntheticParams:
         noise = float(np.clip(self.noise_level, 0.0, 0.5))
         return SyntheticParams(
             bpm=bpm,
-            rhythm_type=rhythm,  # type: ignore[arg-type]
+            rhythm_type=rhythm,
             noise_level=noise,
             baseline_drift=bool(self.baseline_drift),
         )
@@ -89,7 +88,7 @@ class BaseSignalSource(ABC):
     @abstractmethod
     async def next_batch(self, n: int) -> SignalBatch:
         pass
-
+    
     @abstractmethod
     async def update_params(self, **kwargs: Any) -> None:
         pass
@@ -188,7 +187,6 @@ class SyntheticSignalEngine(BaseSignalSource):
             sigma_frac = 0.03
             self._amp_scale = 1.0
         rr = float(self._rng.normal(mean_rr, mean_rr * sigma_frac))
-
         rr = float(np.clip(rr, 60.0 / 220.0, 60.0 / 30.0))
         self._rr_history.append(rr)
         if len(self._rr_history) > 500:
@@ -201,7 +199,6 @@ class SyntheticSignalEngine(BaseSignalSource):
             self._recent_peaks.append(self._next_peak_sample)
             rr_s = self._rr_seconds(params)
             self._next_peak_sample += rr_s * float(self.sample_rate)
-
         cutoff = self._sample_clock - margin
         self._recent_peaks = [p for p in self._recent_peaks if p >= cutoff]
 

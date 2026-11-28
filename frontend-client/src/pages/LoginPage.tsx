@@ -28,8 +28,8 @@ export function LoginPage() {
       const redirect = (location.state as { from?: string } | null)?.from ?? "/";
       navigate(redirect, { replace: true });
     } catch {
-      
-    } finally {
+  } finally {
+
       setSubmitting(false);
     }
   }

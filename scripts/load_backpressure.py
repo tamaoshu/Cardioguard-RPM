@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import argparse
@@ -15,7 +14,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ai-dsp-service"))
 
-from app.kafka_io import BackpressureQueue  # noqa: E402
+from app.kafka_io import BackpressureQueue
 
 FIGURE_DPI = 150
 
@@ -108,7 +107,6 @@ def _write_figure(result: dict[str, Any], out_path: Path) -> None:
     axes[1].grid(True, alpha=0.3)
 
     if lats:
-
         t_lat = np.linspace(0, result["duration_s"], num=len(lats))
         axes[2].plot(t_lat, lats, color="#222222", linewidth=0.7, alpha=0.85)
     axes[2].set_ylabel("Latency (ms)")
@@ -147,10 +145,6 @@ def _write_markdown(result: dict[str, Any], out_path: Path, figure_rel: str) -> 
 | Queue maxsize | {result['maxsize']} |
 
 ![]({figure_rel})
-
-Черга стабілізується на ``maxsize``; надлишкові кадри відкидаються без
-необмеженого зростання пам’яті. Метрика drop-oldest придатна для фіксації в
-пояснювальній записці як підтвердження механізму зворотного тиску.
 """
     out_path.write_text(text, encoding="utf-8")
 

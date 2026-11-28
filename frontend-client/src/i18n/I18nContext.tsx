@@ -29,7 +29,6 @@ function readStoredLocale(): Locale {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw === "en" || raw === "uk") return raw;
   } catch {
-    
   }
   return "uk";
 }
@@ -42,8 +41,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     try {
       localStorage.setItem(STORAGE_KEY, next);
     } catch {
-      
-    }
+  }
   }, []);
 
   useEffect(() => {

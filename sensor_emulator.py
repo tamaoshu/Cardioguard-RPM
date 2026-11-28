@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import argparse
@@ -185,7 +184,6 @@ def _scenario_phase_at(
     return None
 
 class EmulatorRuntime:
-
     def __init__(
         self,
         records: dict[str, np.ndarray],
@@ -332,6 +330,7 @@ class EmulatorRuntime:
         return self.status()
 
     async def set_noise(self, level: float) -> dict[str, Any]:
+        
         if self.mode == "synthetic":
             await self.synthetic_source.update_params(noise_level=float(level))
         else:
@@ -648,7 +647,7 @@ async def run_control_server(
     await site.start()
     logger.info("Control API listening on http://%s:%d", host, port)
     try:
-        await asyncio.Future()  # run forever until cancelled
+        await asyncio.Future()
     finally:
         await runner.cleanup()
 
@@ -800,7 +799,6 @@ async def main_async(args: argparse.Namespace, stats: StreamStats) -> None:
     ws_url = resolve_ws_url(args)
     initial_profile = args.profile
     if args.record_id is not None:
-
         inverse = {rid: name for name, rid in PROFILE_RECORDS.items()}
         if args.record_id in inverse:
             initial_profile = inverse[args.record_id]

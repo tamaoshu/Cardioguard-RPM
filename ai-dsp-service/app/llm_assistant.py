@@ -1,4 +1,5 @@
 
+
 from __future__ import annotations
 
 import logging
@@ -57,7 +58,28 @@ A (Assessment):
 
 P (Plan):
 ...
-Map model class labels to Ukrainian glossary phrases."""
+"""
+
+def _fmt(value: Any, digits: int = 1) -> str:
+    try:
+        return f"{float(value):.{digits}f}"
+    except (TypeError, ValueError):
+        return "н/д"
+
+def _as_int(value: Any) -> int:
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return 0
+
+def _as_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+def map_class_ua(raw: Any) -> str:
+    
     key = str(raw or "UNKNOWN").strip().upper()
     if key in CLASS_UA:
         return CLASS_UA[key]
@@ -67,6 +89,7 @@ Map model class labels to Ukrainian glossary phrases."""
     return f"{key} (клас моделі)"
 
 def normalize_session_facts(metrics: dict[str, Any]) -> dict[str, Any]:
+    
     duration_min = _as_float(metrics.get("session_duration_min", 0.0))
     observed = metrics.get("observed_span_min")
     observed_min = _as_float(observed, duration_min) if observed is not None else duration_min
@@ -89,6 +112,7 @@ def normalize_session_facts(metrics: dict[str, Any]) -> dict[str, Any]:
     }
 
 def facts_prompt_block(facts: dict[str, Any]) -> str:
+    
     return (
         "Факти сесії (єдине дозволене джерело чисел):\n"
         f"- Тривалість вікна агрегації: {facts['session_duration_min']} хв\n"
@@ -109,6 +133,7 @@ def facts_prompt_block(facts: dict[str, Any]) -> str:
     )
 
 def build_fallback_soap(metrics: dict[str, Any]) -> str:
+    
     facts = normalize_session_facts(metrics)
     duration = _fmt(facts["session_duration_min"], 1)
     bpm_mean = _fmt(facts["hr_bpm_mean"], 1)
@@ -176,6 +201,7 @@ def build_fallback_soap(metrics: dict[str, Any]) -> str:
     )
 
 def _number_variants(value: float, digits: int) -> set[str]:
+    
     rounded = round(float(value), digits)
     plain = f"{rounded:.{digits}f}"
     variants = {plain, plain.replace(".", ",")}
@@ -190,9 +216,11 @@ def _number_variants(value: float, digits: int) -> set[str]:
     return variants
 
 def _text_contains_any_number(text: str, value: float, digits: int) -> bool:
+    
     return any(token and token in text for token in _number_variants(value, digits))
 
 def validate_soap_text(text: str, facts: dict[str, Any]) -> list[str]:
+    
     problems: list[str] = []
     cleaned = text.strip()
     if "S (Subjective)" not in cleaned and "Subjective" not in cleaned:
@@ -208,6 +236,7 @@ def validate_soap_text(text: str, facts: dict[str, Any]) -> list[str]:
         if pattern.search(cleaned):
             problems.append(f"forbidden:{pattern.pattern}")
 
+    
     lower = cleaned.lower()
     grounded = any(
         marker in lower
@@ -230,6 +259,7 @@ def validate_soap_text(text: str, facts: dict[str, Any]) -> list[str]:
     if not grounded:
         logger.info("SOAP subjective markers weak; accepting structured S/O/A/P")
 
+    
     metric_hits = 0
     metrics_expected = 0
     for name, digits in (("hr_bpm_mean", 1), ("sdnn_ms_mean", 1), ("sqi_mean", 2)):
@@ -245,6 +275,7 @@ def validate_soap_text(text: str, facts: dict[str, Any]) -> list[str]:
     return problems
 
 def finalize_soap_text(text: str, metrics: dict[str, Any]) -> tuple[str, str]:
+    
     facts = normalize_session_facts(metrics)
     problems = validate_soap_text(text, facts)
     if problems:
@@ -253,6 +284,7 @@ def finalize_soap_text(text: str, metrics: dict[str, Any]) -> tuple[str, str]:
     return text.strip(), "ollama"
 
 class LlmSoapAssistant:
+    
 
     def __init__(
         self,
@@ -274,6 +306,7 @@ class LlmSoapAssistant:
         )
 
     async def generate_soap(self, metrics: dict[str, Any]) -> dict[str, Any]:
+        
         safe_metrics = dict(metrics or {})
         for banned in ("full_name", "patient_name", "email", "medical_history", "pii"):
             safe_metrics.pop(banned, None)
@@ -312,7 +345,7 @@ class LlmSoapAssistant:
                 raise ValueError("empty LLM content")
             soap, source = finalize_soap_text(content, safe_metrics)
             return {"soap_summary_text": soap, "source": source}
-        except Exception as exc:  # noqa: BLE001 — demo must not fail on LLM outage
+        except Exception as exc:  
             logger.warning(
                 "Ollama SOAP unavailable type=%s repr=%r url=%s model=%s; using fallback",
                 type(exc).__name__,

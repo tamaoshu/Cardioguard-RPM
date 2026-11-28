@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import argparse
@@ -35,12 +34,13 @@ PATHOLOGY_CLASS: Final[int] = 1
 NOISE_CLASS: Final[int] = 2
 MACRO_F1_TARGET: Final[float] = 0.85
 PATHOLOGY_RECALL_TARGET: Final[float] = 0.88
-
-SAMPLER_TARGET_RATIOS: Final[tuple[float, float, float]] = (0.50, 0.40, 0.10)
+SAMPLER_TARGET_RATIOS: Final[tuple[float, float, float]] = (0.45, 0.35, 0.20)
+CE_CLASS_WEIGHTS: Final[tuple[float, float, float]] = (1.0, 1.2, 1.8)
 NOISE_OVERRIDE_THRESHOLD: Final[float] = 0.5
 TAU_SEARCH_MIN: Final[float] = 0.20
-TAU_SEARCH_MAX: Final[float] = 0.50
+TAU_SEARCH_MAX: Final[float] = 0.70
 TAU_SEARCH_STEP: Final[float] = 0.02
+TAU_PREFERENCE: Final[float] = 0.35
 
 class ECGDataset(Dataset):
 
@@ -70,14 +70,23 @@ class ECGDataset(Dataset):
         window = self.X[index].copy()
         if self.augment:
             window = _augment_window(window)
-        x = torch.from_numpy(window).unsqueeze(0)  # (1, 1000)
+        x = torch.from_numpy(window).unsqueeze(0)  
         y = torch.tensor(self.y[index], dtype=torch.int64)
         return x, y
 
 def _augment_window(window: np.ndarray) -> np.ndarray:
+    out = window.astype(np.float32, copy=True)
     shift = int(np.random.randint(-50, 51))
-    window = np.roll(window, shift)
-    return window.astype(np.float32, copy=False)
+    out = np.roll(out, shift)
+    scale = float(np.random.uniform(0.85, 1.15))
+    out *= scale
+    noise_std = float(np.random.uniform(0.01, 0.08))
+    out += np.random.normal(0.0, noise_std, size=out.shape).astype(np.float32)
+    amp = float(np.random.uniform(0.02, 0.15))
+    freq = float(np.random.uniform(0.1, 0.4))
+    t = np.arange(out.shape[0], dtype=np.float32) / 100.0
+    out += (amp * np.sin(2.0 * np.pi * freq * t)).astype(np.float32)
+    return out
 
 def set_seed(seed: int = 42) -> None:
     random.seed(seed)
@@ -159,7 +168,6 @@ def calibrate_afib_threshold(
         decimals=4,
     )
     candidates: list[tuple[float, float, float]] = []
-
     for tau in taus:
         preds = predict_with_thresholds(y_prob, tau=float(tau))
         rec = pathology_recall(y_true, preds)
@@ -167,20 +175,27 @@ def calibrate_afib_threshold(
         candidates.append((float(tau), rec, macro))
         logger.debug("tau=%.2f | path_rec=%.4f | macro_f1=%.4f", tau, rec, macro)
 
+    def _prefer_tau_near_target(cands: list[tuple[float, float, float]]) -> tuple[float, float, float]:
+        return min(cands, key=lambda c: (abs(c[0] - TAU_PREFERENCE), c[0]))
+
     meeting = [c for c in candidates if c[1] >= recall_target]
     if meeting:
-
         best_f1 = max(c[2] for c in meeting)
         top = [c for c in meeting if abs(c[2] - best_f1) < 1e-12]
-        best = max(top, key=lambda c: c[0])
-        reason = f"recall>={recall_target:.2f}, max Macro F1, highest tau"
+        best = _prefer_tau_near_target(top)
+        reason = (
+            f"recall>={recall_target:.2f}, max Macro F1, tau nearest {TAU_PREFERENCE:.2f}"
+        )
     else:
         best_rec = max(c[1] for c in candidates)
         top_rec = [c for c in candidates if abs(c[1] - best_rec) < 1e-12]
         best_f1 = max(c[2] for c in top_rec)
         top = [c for c in top_rec if abs(c[2] - best_f1) < 1e-12]
-        best = max(top, key=lambda c: c[0])
-        reason = "max Pathology Recall (target unmet), then Macro F1, highest tau"
+        best = _prefer_tau_near_target(top)
+        reason = (
+            f"max Pathology Recall (target unmet), then Macro F1, "
+            f"tau nearest {TAU_PREFERENCE:.2f}"
+        )
 
     summary = {
         "tau": best[0],
@@ -478,8 +493,7 @@ def run_training(args: argparse.Namespace) -> None:
         )
         if not args.cpu and not torch.cuda.is_available():
             logger.warning(
-                "CUDA is not available. Install a CUDA build of PyTorch "
-                "(e.g. pip install torch --index-url https://download.pytorch.org/whl/cu128)."
+                "CUDA is not available. "
             )
 
     X_all, y_all, record_ids = load_npz_dataset(args.train_npz)
@@ -510,7 +524,9 @@ def run_training(args: argparse.Namespace) -> None:
     )
 
     model = CardioClassifier(num_classes=NUM_CLASSES).to(device)
-    criterion = nn.CrossEntropyLoss()
+    ce_weights = torch.tensor(CE_CLASS_WEIGHTS, dtype=torch.float32, device=device)
+    criterion = nn.CrossEntropyLoss(weight=ce_weights)
+    logger.info("CE class weights=%s", list(CE_CLASS_WEIGHTS))
     optimizer = AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     scheduler = CosineAnnealingLR(
         optimizer, T_max=args.epochs, eta_min=1e-5
@@ -563,7 +579,8 @@ def run_training(args: argparse.Namespace) -> None:
                     "lr": args.lr,
                     "weight_decay": args.weight_decay,
                     "sampler_target_ratios": list(SAMPLER_TARGET_RATIOS),
-                    "ce_weighted": False,
+                    "ce_class_weights": list(CE_CLASS_WEIGHTS),
+                    "ce_weighted": True,
                 },
             )
         else:
@@ -631,6 +648,7 @@ def run_training(args: argparse.Namespace) -> None:
         torch.save(ckpt, best_path)
 
     export_onnx(model, args.models_dir / "cardio_model.onnx", device=device)
+    export_onnx(model, args.models_dir / "cardio_cnn_lstm.onnx", device=device)
     logger.info("Training pipeline complete")
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

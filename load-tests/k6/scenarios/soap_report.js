@@ -16,7 +16,6 @@ export const options = {
     },
   },
   thresholds: {
-
     soap_report_duration_ms: ['p(95)<360000'],
     checks: ['rate>0.80'],
     http_req_failed: ['rate<0.2'],

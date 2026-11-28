@@ -68,7 +68,7 @@ public class PdfReportService {
         document.add(new Paragraph(" "));
         document.add(new Paragraph("Ідентифікатор звіту: " + report.getId(), monoFont));
         document.add(new Paragraph(
-                "Ідентифікатор пацієнта (внутрішній UUID): " + report.getPatient().getId(),
+                "Ідентифікатор пацієнта: " + report.getPatient().getId(),
                 monoFont
         ));
         document.add(new Paragraph(
@@ -76,7 +76,7 @@ public class PdfReportService {
                 monoFont
         ));
         document.add(new Paragraph(
-                "Примітка: ПІБ пацієнта навмисно не включено до PDF (політика деідентифікації).",
+                "Примітка: ПІБ пацієнта навмисно не включено до PDF.",
                 monoFont
         ));
         document.add(new Paragraph(" "));
@@ -128,7 +128,6 @@ public class PdfReportService {
                 );
             }
         } catch (Exception ignored) {
-
         }
         try {
             return BaseFont.createFont(BaseFont.HELVETICA, BaseFont.WINANSI, BaseFont.NOT_EMBEDDED);

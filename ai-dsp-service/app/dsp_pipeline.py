@@ -1,4 +1,5 @@
 
+
 from __future__ import annotations
 
 import asyncio
@@ -9,22 +10,20 @@ from typing import Final, Sequence
 import numpy as np
 from scipy.signal import butter, find_peaks, sosfiltfilt, welch
 
-FS: Final[int] = 100
-ORDER: Final[int] = 4
-F_LOW: Final[float] = 0.5
-F_HIGH: Final[float] = 8.0
-EPS: Final[float] = 1e-8
-WINDOW_SAMPLES: Final[int] = 1000
-CAPACITY: Final[int] = 1400  # 400-sample transient pad + 1000 inference window
-INFERENCE_STEP: Final[int] = 100  # 1.0 s at 100 Hz
-TRANSIENT_SAMPLES: Final[int] = CAPACITY - WINDOW_SAMPLES  # 400
-
-MS_PER_SAMPLE: Final[float] = 1000.0 / FS
-PEAK_DISTANCE: Final[int] = 33  # 0.33 s -> max ~180 BPM
-PEAK_HEIGHT: Final[float] = 0.5
-
-SQI_THRESHOLD: Final[float] = 0.45
-AMPLITUDE_CLIP: Final[float] = 5.0  # sensor-detach / saturation guard (mV-scale)
+FS: Final[int] = 100 
+ORDER: Final[int] = 4 
+F_LOW: Final[float] = 0.5 
+F_HIGH: Final[float] = 8.0 
+EPS: Final[float] = 1e-8 
+WINDOW_SAMPLES: Final[int] = 1000 
+CAPACITY: Final[int] = 1400  
+INFERENCE_STEP: Final[int] = 100  
+TRANSIENT_SAMPLES: Final[int] = CAPACITY - WINDOW_SAMPLES  
+MS_PER_SAMPLE: Final[float] = 1000.0 / FS 
+PEAK_DISTANCE: Final[int] = 33  
+PEAK_HEIGHT: Final[float] = 0.5 
+SQI_THRESHOLD: Final[float] = 0.45 
+AMPLITUDE_CLIP: Final[float] = 5.0  
 
 def design_bandpass_sos(
     fs: float = FS,
@@ -32,6 +31,7 @@ def design_bandpass_sos(
     f_low: float = F_LOW,
     f_high: float = F_HIGH,
 ) -> np.ndarray:
+    
     if fs <= 0:
         raise ValueError(f"fs must be positive, got {fs}")
     if order < 1:
@@ -59,6 +59,7 @@ def bandpass_filter(
     f_high: float = F_HIGH,
     sos: np.ndarray | None = None,
 ) -> np.ndarray:
+    
     arr = np.asarray(signal, dtype=np.float64)
     if arr.ndim != 1:
         raise ValueError(f"Expected 1-D signal, got shape {arr.shape}")
@@ -75,6 +76,7 @@ def bandpass_filter(
     return sosfiltfilt(coeffs, arr)
 
 def zscore_normalize(window: np.ndarray, eps: float = EPS) -> np.ndarray:
+    
     arr = np.asarray(window, dtype=np.float64)
     if arr.ndim != 1:
         raise ValueError(f"Expected 1-D window, got shape {arr.shape}")
@@ -91,6 +93,7 @@ def compute_sqi(
     f_high: float = F_HIGH,
     amplitude_clip: float = AMPLITUDE_CLIP,
 ) -> float:
+    
     arr = np.asarray(window, dtype=np.float64)
     if arr.ndim != 1 or arr.size < 16:
         return 0.0
@@ -110,7 +113,7 @@ def compute_sqi(
 
 @dataclass(frozen=True)
 class CardioMetrics:
-
+    
     heart_rate_bpm: float
     rmssd_ms: float
     sdnn_ms: float
@@ -119,6 +122,7 @@ class CardioMetrics:
     rr_intervals_ms: list[float]
 
 def compute_cardio_metrics(window_1d: np.ndarray) -> CardioMetrics:
+    
     arr = np.asarray(window_1d, dtype=np.float64)
     if arr.ndim != 1:
         raise ValueError(f"Expected 1-D window, got shape {arr.shape}")
@@ -170,6 +174,7 @@ def compute_cardio_metrics(window_1d: np.ndarray) -> CardioMetrics:
 
 @dataclass(frozen=True)
 class WindowResult:
+    
 
     tensor: np.ndarray
     filtered_window: np.ndarray
@@ -179,6 +184,7 @@ class WindowResult:
     unreliable: bool
 
 class ECGRingBuffer:
+    
 
     def __init__(self, capacity: int = CAPACITY) -> None:
         if capacity < WINDOW_SAMPLES:
@@ -191,16 +197,20 @@ class ECGRingBuffer:
 
     @property
     def capacity(self) -> int:
+        
         return self._capacity
 
     @property
     def count(self) -> int:
+        
         return len(self._buf)
 
     def is_ready(self) -> bool:
+        
         return len(self._buf) >= self._capacity
 
     async def append_samples(self, samples: Sequence[float]) -> int:
+        
         arr = np.asarray(list(samples), dtype=np.float64)
         if arr.size == 0:
             raise ValueError("samples must be non-empty")
@@ -215,6 +225,7 @@ class ECGRingBuffer:
             return int(arr.size)
 
     async def consume_step(self, step: int = INFERENCE_STEP) -> bool:
+        
         if step <= 0:
             raise ValueError(f"step must be positive, got {step}")
         async with self._lock:
@@ -226,6 +237,7 @@ class ECGRingBuffer:
             return True
 
     async def filter_chunk_preview(self, raw_chunk: Sequence[float]) -> list[float]:
+        
         chunk = np.asarray(list(raw_chunk), dtype=np.float64)
         if chunk.ndim != 1:
             raise ValueError(f"raw_chunk must be 1-D, got shape {chunk.shape}")
@@ -256,6 +268,7 @@ class ECGRingBuffer:
         return [float(x) for x in filtered[-n:].tolist()]
 
     async def get_window_result(self) -> WindowResult:
+        
         async with self._lock:
             if not self.is_ready():
                 raise RuntimeError(

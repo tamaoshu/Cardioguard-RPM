@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 from typing import Final
@@ -21,17 +20,14 @@ class CardioClassifier(nn.Module):
         self.num_classes = num_classes
 
         self.features = nn.Sequential(
-
             nn.Conv1d(1, 32, kernel_size=7, stride=1, padding=3),
             nn.BatchNorm1d(32),
             nn.ReLU(inplace=True),
             nn.MaxPool1d(kernel_size=2),
-
             nn.Conv1d(32, 64, kernel_size=5, stride=1, padding=2),
             nn.BatchNorm1d(64),
             nn.ReLU(inplace=True),
             nn.MaxPool1d(kernel_size=2),
-
             nn.Conv1d(64, 128, kernel_size=3, stride=1, padding=1),
             nn.BatchNorm1d(128),
             nn.ReLU(inplace=True),
@@ -62,12 +58,10 @@ class CardioClassifier(nn.Module):
             raise ValueError(f"Expected 1 input channel, got {x.shape[1]}")
 
         feats = self.features(x)
-
         seq = feats.permute(0, 2, 1).contiguous()
-
         lstm_out, _ = self.lstm(seq)
-        avg_pool = torch.mean(lstm_out, dim=1)  # (B, 128)
-        max_pool = torch.max(lstm_out, dim=1).values  # (B, 128)
-        pooled = torch.cat([avg_pool, max_pool], dim=-1)  # (B, 256)
+        avg_pool = torch.mean(lstm_out, dim=1)  
+        max_pool = torch.max(lstm_out, dim=1).values  
+        pooled = torch.cat([avg_pool, max_pool], dim=-1)  
         logits = self.classifier(pooled)
         return logits

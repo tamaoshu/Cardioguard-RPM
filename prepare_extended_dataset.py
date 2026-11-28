@@ -1,10 +1,8 @@
-
 from __future__ import annotations
 
 import argparse
 import logging
 import re
-import sys
 from pathlib import Path
 from typing import Final
 
@@ -12,12 +10,10 @@ import numpy as np
 from scipy.signal import resample_poly, sosfiltfilt
 from sklearn.model_selection import GroupShuffleSplit
 
-_REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[2]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
+_REPO_ROOT: Final[Path] = Path(__file__).resolve().parent
 
-import preprocess_data as pp  # noqa: E402
-from dsp_filter import design_bandpass_sos  # noqa: E402
+import preprocess_data as pp
+from dsp_filter import design_bandpass_sos
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +25,7 @@ DEFAULT_TEST_OUT: Final[Path] = _REPO_ROOT / "data" / "processed" / "dataset_tes
 
 AFDB_SKIP: Final[frozenset[str]] = frozenset({"00735", "03665"})
 AFDB_FS: Final[int] = 250
-AFDB_MAX_SECONDS: Final[int] = 1800  # 30 min / record — keep NPZ tractable
+AFDB_MAX_SECONDS: Final[int] = 1800
 NSTDB_FS: Final[int] = 360
 NSTDB_SNR_MAX: Final[int] = 12
 NSTDB_NOISE_TRACKS: Final[tuple[str, ...]] = ("bw", "em", "ma")
@@ -158,7 +154,6 @@ def mix_noise_onto_normal_windows(
         snr = int(rng.choice(snr_levels))
         rms_s = _rms(clean)
         rms_n = _rms(noise)
-
         alpha = rms_s / (rms_n * (10.0 ** (snr / 20.0)))
         noisy = clean + alpha * noise
         noisy = pp.zscore_normalize(noisy, eps=pp.ZSCORE_EPS).astype(np.float32)
@@ -184,7 +179,6 @@ def _resample_to_100(signal: np.ndarray, fs_orig: int) -> np.ndarray:
         raise ValueError(f"Expected non-empty 1-D signal, got {signal.shape}")
     if fs_orig == pp.FS_TARGET:
         return np.asarray(signal, dtype=np.float64)
-
     from math import gcd
 
     g = gcd(fs_orig, pp.FS_TARGET)
@@ -215,7 +209,6 @@ def _segment_forced_label(
     labels: list[int] = []
     for start in starts:
         window = signal[int(start) : int(start) + pp.WINDOW_SAMPLES]
-
         if pp.is_invalid_amplitude(window) and label != pp.LABEL_NOISE:
             assigned = pp.LABEL_NOISE
         else:
@@ -234,7 +227,6 @@ def _afdb_aux_to_label(aux: str) -> int | None:
     token = (aux or "").strip()
     if not token:
         return None
-
     compact = token if token.startswith("(") else f"({token}"
     if compact.endswith(")") and len(compact) > 2:
         compact_open = compact[:-1]
@@ -385,7 +377,6 @@ def _build_afdb_timeline(
             labels[idx] = active
         elif sym in pp.NOISE_SYMBOLS or aux in {"~", "NOISE"}:
             labels[idx] = pp.LABEL_NOISE
-
         elif sym in pp.AFIB_BEATS:
             labels[idx] = pp.LABEL_AFIB
         elif sym in pp.NORMAL_BEATS:
@@ -491,7 +482,6 @@ def process_afdb(
         raise RuntimeError(f"Need >=2 AFDB records with windows, got {len(per_record)}")
 
     groups = np.asarray([rid for rid, _, _ in per_record], dtype=np.int32)
-
     dummy = np.arange(len(per_record))
     splitter = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=SEED)
     train_idx, test_idx = next(splitter.split(dummy, groups=groups))

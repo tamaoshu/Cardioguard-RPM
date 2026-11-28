@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import asyncio
@@ -89,7 +88,6 @@ async def test_ws_ingest_via_fastapi() -> None:
                 "ground_truth_label": "afib",
             }
             ws.send_text(json.dumps(payload))
-
             import time
 
             time.sleep(0.2)

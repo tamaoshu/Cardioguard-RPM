@@ -97,7 +97,6 @@ public abstract class AbstractIntegrationTest {
     void cleanDatabase() {
         clinicalAlertRepository.deleteAll();
         clinicalReportRepository.deleteAll();
-
         jdbcTemplate.execute("TRUNCATE TABLE audit_logs RESTART IDENTITY");
         patientProfileRepository.deleteAll();
         userRepository.deleteAll();

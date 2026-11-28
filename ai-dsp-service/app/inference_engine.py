@@ -1,4 +1,5 @@
 
+
 from __future__ import annotations
 
 import time
@@ -9,16 +10,16 @@ from typing import Final
 import numpy as np
 import onnxruntime as ort
 
-CLASS_NAMES: Final[tuple[str, ...]] = ("Normal", "AFib", "Noise")
-CONTRACT_KEYS: Final[tuple[str, ...]] = ("NORMAL", "ARRHYTHMIA", "NOISE")
-NUM_CLASSES: Final[int] = 3
-NORMAL_CLASS: Final[int] = 0
-PATHOLOGY_CLASS: Final[int] = 1
-NOISE_CLASS: Final[int] = 2
+CLASS_NAMES: Final[tuple[str, ...]] = ("Normal", "AFib", "Noise") 
+CONTRACT_KEYS: Final[tuple[str, ...]] = ("NORMAL", "ARRHYTHMIA", "NOISE") 
+NUM_CLASSES: Final[int] = 3 
+NORMAL_CLASS: Final[int] = 0 
+PATHOLOGY_CLASS: Final[int] = 1 
+NOISE_CLASS: Final[int] = 2 
 
-TAU_AFIB: Final[float] = 0.20
-NOISE_OVERRIDE_THRESHOLD: Final[float] = 0.50
-WINDOW_SHAPE: Final[tuple[int, int, int]] = (1, 1, 1000)
+TAU_AFIB: Final[float] = 0.20 
+NOISE_OVERRIDE_THRESHOLD: Final[float] = 0.50 
+WINDOW_SHAPE: Final[tuple[int, int, int]] = (1, 1, 1000) 
 
 DEFAULT_MODEL_PATH: Final[Path] = (
     Path(__file__).resolve().parents[1] / "models" / "cardio_cnn_lstm.onnx"
@@ -26,6 +27,7 @@ DEFAULT_MODEL_PATH: Final[Path] = (
 
 @dataclass(frozen=True)
 class InferenceResult:
+    
 
     class_id: int
     class_name: str
@@ -33,6 +35,7 @@ class InferenceResult:
     latency_ms: float
 
 def _softmax(logits: np.ndarray) -> np.ndarray:
+    
     shifted = logits - np.max(logits, axis=-1, keepdims=True)
     exp = np.exp(shifted)
     return exp / np.sum(exp, axis=-1, keepdims=True)
@@ -43,6 +46,7 @@ def apply_decision_thresholds(
     tau: float = TAU_AFIB,
     noise_threshold: float = NOISE_OVERRIDE_THRESHOLD,
 ) -> int:
+    
     if probs.shape != (NUM_CLASSES,):
         raise ValueError(f"Expected probs shape ({NUM_CLASSES},), got {probs.shape}")
     if not np.isfinite(probs).all():
@@ -55,6 +59,7 @@ def apply_decision_thresholds(
     return NORMAL_CLASS
 
 class CardioInferenceEngine:
+    
 
     def __init__(self, model_path: str | Path | None = None) -> None:
         path = Path(model_path) if model_path is not None else DEFAULT_MODEL_PATH
@@ -84,6 +89,7 @@ class CardioInferenceEngine:
         self.model_path: Path = path
 
     def predict(self, window: np.ndarray) -> InferenceResult:
+        
         arr = np.asarray(window, dtype=np.float32)
         if arr.shape != WINDOW_SHAPE:
             raise ValueError(f"Expected window shape {WINDOW_SHAPE}, got {arr.shape}")
