@@ -1,8 +1,8 @@
 ﻿# ai-dsp-service
 
 Мікросервіс потокової обробки ЕКГ/ППГ: синтез або відтворення MIT-BIH,
-смуговий фільтр Баттерворта, SQI, HRV, класифікація CNN–BiLSTM (ONNX Runtime),
-публікація в Kafka та запис у InfluxDB.
+смуговий фільтр Баттерворта, SQI, HRV, класифікація CNN–BiLSTM–Attention
+(ONNX Runtime), публікація в Kafka та запис у InfluxDB.
 
 ## Модель
 
@@ -11,9 +11,11 @@
 - `cardio_cnn_lstm.onnx` — основний граф інференсу
 - `model_best.pt` — контрольна точка PyTorch (для оцінки / експорту)
 
-Поточна контрольна точка використовує двошаровий BiLSTM. Метрики на
-held-out test set фіксуються у `reports/model_metrics.md` після запуску
-`python -m training.evaluate`.
+Архітектура: CNN front-end → двошаровий BiLSTM → additive Temporal Attention
+(контекст конкатенується з avg- і max-pooling) → лінійний класифікатор (3 класи). ONNX експортує лише logits; ваги уваги
+доступні з PyTorch (`return_attention=True`) для офлайн-візуалізації.
+Метрики на held-out test set фіксуються у `reports/model_metrics.md` після
+запуску `python -m training.evaluate`.
 
 ## Запуск
 

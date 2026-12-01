@@ -1,5 +1,6 @@
 # Local / private materials
 private/
+backups/
 .idea/
 .vscode/
 *.code-workspace

@@ -16,7 +16,7 @@ from sklearn.metrics import confusion_matrix
 from torch.utils.data import DataLoader
 
 from dsp_filter import FS, bandpass_filter, design_bandpass_sos
-from model import CardioClassifier
+from model import CNN_TIME_STRIDE, WINDOW_SAMPLES, CardioClassifier
 from train import (
     NUM_CLASSES,
     ECGDataset,
@@ -32,7 +32,7 @@ FIGURE_DPI: Final[int] = 300
 DEFAULT_OUT_DIR: Final[Path] = Path("docs/figures")
 DEFAULT_RAW_DIR: Final[Path] = Path("data/raw")
 DEFAULT_CHECKPOINT: Final[Path] = Path("models/model_best.pt")
-DEFAULT_TEST_NPZ: Final[Path] = Path("data/processed/dataset_test.npz")
+DEFAULT_TEST_NPZ: Final[Path] = Path("data/processed/dataset_test_ext_v3.npz")
 DEFAULT_METRICS_JSON: Final[Path] = Path("reports/chapter3_metrics.json")
 
 REPORT_CLASS_LABELS: Final[tuple[str, ...]] = ("Normal", "Arrhythmia", "Noise")
@@ -68,6 +68,7 @@ _MITBIH_ADC_BASELINE: Final[float] = 1024.0
 _MITBIH_ADC_GAIN: Final[float] = 200.0
 
 def _adc_to_mv(signal_adc: np.ndarray) -> np.ndarray:
+    """Переводить сигнал з ADC в мВ"""
     return (np.asarray(signal_adc, dtype=np.float64) - _MITBIH_ADC_BASELINE) / (
         _MITBIH_ADC_GAIN
     )
@@ -79,6 +80,7 @@ def _load_raw_segment_mv(
     duration_s: float = 10.0,
     fs: float = float(FS),
 ) -> np.ndarray:
+    """Завантажує і переформує сигнал ECG з CSV файлу"""
     from preprocess_data import load_ecg_signal, resample_signal
 
     csv_path = raw_dir / f"{record_id}.csv"
@@ -104,6 +106,7 @@ def _corrupt_with_noise_and_wander(
     wander_hz: float = 0.25,
     seed: int = 42,
 ) -> np.ndarray:
+    """Коригує сигнал з шумом і базовим дрейфом"""
     rng = np.random.default_rng(seed)
     t = np.arange(clean.shape[0], dtype=np.float64) / float(fs)
     noise = rng.normal(0.0, noise_sigma_mv, size=clean.shape)
@@ -116,6 +119,7 @@ def generate_dsp_before_after(
     raw_dir: Path = DEFAULT_RAW_DIR,
     record_id: int = 100,
 ) -> Path:
+    """Генерує звіт про DSP preprocessing до і після фільтрації"""
     clean = _load_raw_segment_mv(raw_dir, record_id=record_id)
     noisy = _corrupt_with_noise_and_wander(clean)
     sos = design_bandpass_sos(fs=FS)
@@ -154,6 +158,7 @@ def generate_dsp_before_after(
     return out_path
 
 def _load_cm_from_metrics_json(path: Path) -> np.ndarray | None:
+    """Завантажує матрицю плутанини з JSON файлу"""
     if not path.is_file():
         return None
     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -172,6 +177,7 @@ def _compute_cm_from_checkpoint(
     batch_size: int = 64,
     device_cpu: bool = True,
 ) -> np.ndarray:
+    """Обчислює матрицю плутанини для перевірки моделі"""
     import torch
     import torch.nn as nn
 
@@ -209,6 +215,7 @@ def generate_confusion_matrix_report(
     checkpoint: Path = DEFAULT_CHECKPOINT,
     test_npz: Path = DEFAULT_TEST_NPZ,
 ) -> Path:
+    """Генерує звіт про матрицю плутанини для перевірки моделі"""
     cm_abs = _load_cm_from_metrics_json(metrics_json)
     if cm_abs is None:
         logger.info(
@@ -251,6 +258,7 @@ def generate_confusion_matrix_report(
     return out_path
 
 def _synthetic_ecg(n: int, fs: float = float(FS), seed: int = 0) -> np.ndarray:
+    """Симулює синтетичний ECG сигнал для тестування буфера"""
     rng = np.random.default_rng(seed)
     t = np.arange(n, dtype=np.float64) / fs
     hr_hz = 1.2
@@ -269,6 +277,7 @@ async def _simulate_backpressure(
     overload_end_s: float = 18.0,
     process_every_s: float = 2.0,
 ) -> dict[str, np.ndarray]:
+    """Симулює поведінку буфера змінної ємності для обробки вхідного потоку ECG"""
     from backend.buffer import CAPACITY, ECGRingBuffer
 
     buf = ECGRingBuffer(capacity=CAPACITY)
@@ -324,6 +333,7 @@ async def _simulate_backpressure(
     }
 
 def generate_backpressure_latency(out_path: Path) -> Path:
+    """Генерує звіт про затримку обробки вхідного потоку ECG"""
     from backend.buffer import CAPACITY
 
     series = asyncio.run(_simulate_backpressure())
@@ -400,6 +410,121 @@ def generate_backpressure_latency(out_path: Path) -> Path:
     logger.info("Saved Figure 3 → %s", out_path)
     return out_path
 
+def _upsample_attention(
+    weights: np.ndarray,
+    target_len: int = WINDOW_SAMPLES,
+    stride: int = CNN_TIME_STRIDE,
+) -> np.ndarray:
+    """Співставляє ваги уваги на часових інтервалах з часовим інтервалом вхідного сигналу"""
+    w = np.asarray(weights, dtype=np.float64).reshape(-1)
+    if w.size == 0:
+        raise ValueError("attention weights are empty")
+    if stride < 1:
+        raise ValueError(f"stride must be >= 1, got {stride}")
+    stretched = np.repeat(w, stride)
+    if stretched.size < target_len:
+        pad = np.full(target_len - stretched.size, stretched[-1], dtype=np.float64)
+        stretched = np.concatenate([stretched, pad])
+    return stretched[:target_len]
+
+
+def _pick_examples_per_class(
+    X: np.ndarray,
+    y: np.ndarray,
+    *,
+    max_per_class: int = 1,
+    seed: int = 42,
+) -> list[tuple[int, np.ndarray, int]]:
+    """Повертає (class_id, window[L], index) один на клас коли можливо"""
+    rng = np.random.default_rng(seed)
+    examples: list[tuple[int, np.ndarray, int]] = []
+    for class_id in range(NUM_CLASSES):
+        idxs = np.flatnonzero(y == class_id)
+        if idxs.size == 0:
+            continue
+        chosen = rng.choice(idxs, size=min(max_per_class, idxs.size), replace=False)
+        for idx in chosen:
+            window = np.asarray(X[int(idx)], dtype=np.float64).reshape(-1)
+            examples.append((class_id, window, int(idx)))
+    return examples
+
+
+def generate_attention_overlay(
+    out_path: Path,
+    *,
+    checkpoint: Path = DEFAULT_CHECKPOINT,
+    test_npz: Path = DEFAULT_TEST_NPZ,
+    seed: int = 42,
+) -> Path:
+    """Накладає ваги уваги на відкладених вікнах ECG"""
+    import torch
+
+    if not checkpoint.is_file():
+        raise FileNotFoundError(f"Checkpoint not found: {checkpoint}")
+    if not test_npz.is_file():
+        raise FileNotFoundError(f"Test NPZ not found: {test_npz}")
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    ckpt = torch.load(checkpoint, map_location=device, weights_only=False)
+    model = CardioClassifier(num_classes=NUM_CLASSES).to(device)
+    model.load_state_dict(ckpt["model_state_dict"])
+    model.eval()
+
+    X_test, y_test, _ = load_npz_dataset(test_npz)
+    examples = _pick_examples_per_class(X_test, y_test, max_per_class=1, seed=seed)
+    if not examples:
+        raise RuntimeError(f"No examples found in {test_npz}")
+
+    n = len(examples)
+    fig, axes = plt.subplots(n, 2, figsize=(9.2, 2.4 * n), sharex="col")
+    if n == 1:
+        axes = np.asarray([axes])
+
+    t = np.arange(WINDOW_SAMPLES, dtype=np.float64) / float(FS)
+
+    with torch.no_grad():
+        for row, (class_id, window, idx) in enumerate(examples):
+            x = (
+                torch.from_numpy(window.astype(np.float32))
+                .view(1, 1, WINDOW_SAMPLES)
+                .to(device)
+            )
+            logits, weights = model(x, return_attention=True)
+            pred_id = int(torch.argmax(logits, dim=-1).item())
+            alpha = _upsample_attention(weights.detach().cpu().numpy()[0])
+
+            ax_ecg = axes[row, 0]
+            ax_att = axes[row, 1]
+
+            ax_ecg.plot(t, window, color="#1a365d", linewidth=0.85)
+            ax_ecg.set_ylabel("Amplitude")
+            ax_ecg.set_title(
+                f"{REPORT_CLASS_LABELS[class_id]} (idx={idx}, "
+                f"pred={REPORT_CLASS_LABELS[pred_id]})"
+            )
+            ax_ecg.grid(True, alpha=0.35)
+
+            ax_att.fill_between(t, alpha, color="#c53030", alpha=0.35, linewidth=0)
+            ax_att.plot(t, alpha, color="#9b2c2c", linewidth=0.9)
+            ax_att.set_ylabel("Attention α(t)")
+            ax_att.set_title("Temporal attention (upsampled ×8)")
+            ax_att.grid(True, alpha=0.35)
+
+    axes[-1, 0].set_xlabel("Time [s]")
+    axes[-1, 1].set_xlabel("Time [s]")
+    fig.suptitle(
+        "CNN–BiLSTM Temporal Attention over ECG windows",
+        fontsize=13,
+        y=1.01,
+    )
+    fig.tight_layout()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=FIGURE_DPI)
+    plt.close(fig)
+    logger.info("Saved attention overlay → %s", out_path)
+    return out_path
+
+
 def generate_all(
     out_dir: Path,
     *,
@@ -410,7 +535,7 @@ def generate_all(
 ) -> dict[str, Path]:
     _apply_academic_style()
     out = _ensure_out_dir(out_dir)
-    paths = {
+    paths: dict[str, Path] = {
         "dsp_before_after": generate_dsp_before_after(
             out / "dsp_before_after.png", raw_dir=raw_dir
         ),
@@ -420,10 +545,20 @@ def generate_all(
             checkpoint=checkpoint,
             test_npz=test_npz,
         ),
-        "backpressure_latency": generate_backpressure_latency(
-            out / "backpressure_latency.png"
+        "attention_overlay": generate_attention_overlay(
+            out / "attention_overlay.png",
+            checkpoint=checkpoint,
+            test_npz=test_npz,
         ),
     }
+    try:
+        paths["backpressure_latency"] = generate_backpressure_latency(
+            out / "backpressure_latency.png"
+        )
+    except Exception:
+        logger.exception(
+            "Skipped backpressure_latency figure (optional dependency missing)"
+        )
     return paths
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

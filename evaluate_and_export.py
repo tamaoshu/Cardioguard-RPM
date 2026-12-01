@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_CHECKPOINT: Final[Path] = Path("models/model_best.pt")
 DEFAULT_ONNX: Final[Path] = Path("models/cardio_cnn_lstm.onnx")
-DEFAULT_TEST_NPZ: Final[Path] = Path("data/processed/dataset_test.npz")
+DEFAULT_TEST_NPZ: Final[Path] = Path("data/processed/dataset_test_ext_v3.npz")
 DEFAULT_REPORT: Final[Path] = Path("reports/chapter3_metrics.md")
 DEFAULT_JSON: Final[Path] = Path("reports/chapter3_metrics.json")
 WARMUP_RUNS: Final[int] = 20
@@ -284,7 +284,7 @@ def render_markdown(results: dict[str, Any]) -> str:
                 f"({pt['mean_ms']:.3f} ± {pt['std_ms']:.3f} ms on "
                 f"{pt.get('device', 'cpu')}), the exported graph yields an "
                 f"approximately {speedup:.2f}× lower mean latency while "
-                f"preserving the same CNN-LSTM decision path. Because "
+                f"preserving the same CNN–BiLSTM–Attention decision path. Because "
                 f"inference completes in a small fraction of the 10-second "
                 f"acquisition window (and of the continuous streaming "
                 f"update cycle), the ONNX deployment path satisfies the "

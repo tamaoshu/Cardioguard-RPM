@@ -20,17 +20,19 @@ logger = logging.getLogger(__name__)
 DEFAULT_RAW_DIR: Final[Path] = _REPO_ROOT / "data" / "raw"
 DEFAULT_NSTDB_DIR: Final[Path] = _REPO_ROOT / "data" / "external" / "nstdb"
 DEFAULT_AFDB_DIR: Final[Path] = _REPO_ROOT / "data" / "external" / "afdb"
-DEFAULT_TRAIN_OUT: Final[Path] = _REPO_ROOT / "data" / "processed" / "dataset_train_ext.npz"
-DEFAULT_TEST_OUT: Final[Path] = _REPO_ROOT / "data" / "processed" / "dataset_test_ext.npz"
+DEFAULT_TRAIN_OUT: Final[Path] = _REPO_ROOT / "data" / "processed" / "dataset_train_ext_v3.npz"
+DEFAULT_TEST_OUT: Final[Path] = _REPO_ROOT / "data" / "processed" / "dataset_test_ext_v3.npz"
 
 AFDB_SKIP: Final[frozenset[str]] = frozenset({"00735", "03665"})
 AFDB_FS: Final[int] = 250
 AFDB_MAX_SECONDS: Final[int] = 1800
 NSTDB_FS: Final[int] = 360
-NSTDB_SNR_MAX: Final[int] = 12
+NSTDB_SNR_MAX: Final[int] = 0
 NSTDB_NOISE_TRACKS: Final[tuple[str, ...]] = ("bw", "em", "ma")
-MIX_SNR_LEVELS_DB: Final[tuple[int, ...]] = (-6, 0, 6, 12)
+MIX_SNR_LEVELS_DB: Final[tuple[int, ...]] = (-6, 0)
 MIX_FRACTION_OF_NORMAL: Final[float] = 0.50
+MILD_NOISE_SNR_LEVELS_DB: Final[tuple[int, ...]] = (6, 12)
+MILD_NOISE_FRACTION_OF_NORMAL: Final[float] = 0.15
 SEED: Final[int] = 42
 
 AFDB_NORMAL_RHYTHMS: Final[frozenset[str]] = frozenset({"(N", "(N)", "N"})
@@ -80,8 +82,8 @@ def _afdb_record_id(record_name: str) -> int:
     return 300_000 + int(record_name)
 
 def _mix_record_id(mit_record_id: int, snr: int) -> int:
-    snr_code = snr if snr >= 0 else 90 + abs(snr)
-    return 210_000_000 + int(mit_record_id) * 100 + snr_code
+    del snr
+    return int(mit_record_id)
 
 def _rms(x: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.square(x, dtype=np.float64)) + 1e-12))
@@ -130,6 +132,7 @@ def mix_noise_onto_normal_windows(
     fraction: float = MIX_FRACTION_OF_NORMAL,
     snr_levels: tuple[int, ...] = MIX_SNR_LEVELS_DB,
     seed: int = SEED,
+    label: int = pp.LABEL_NOISE,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     normal_idx = np.flatnonzero(y == pp.LABEL_NORMAL)
     if normal_idx.size == 0:
@@ -158,15 +161,16 @@ def mix_noise_onto_normal_windows(
         noisy = clean + alpha * noise
         noisy = pp.zscore_normalize(noisy, eps=pp.ZSCORE_EPS).astype(np.float32)
         windows.append(noisy)
-        labels.append(pp.LABEL_NOISE)
+        labels.append(int(label))
         rids.append(_mix_record_id(int(record_ids[int(idx)]), snr))
 
     logger.info(
-        "Noise-mix: %d windows from %d Normal (fraction=%.2f, SNR=%s)",
+        "Noise-mix: %d windows from %d Normal (fraction=%.2f, SNR=%s, label=%d)",
         len(windows),
         normal_idx.size,
         fraction,
         list(snr_levels),
+        int(label),
     )
     return (
         np.stack(windows, axis=0),
@@ -564,11 +568,33 @@ def build_extended_datasets(
         seed=SEED + 1,
     )
 
+    logger.info("=== NSTDB mild-noise Normal windows (kept as Normal) ===")
+    mild_train = mix_noise_onto_normal_windows(
+        mit_train[0],
+        mit_train[1],
+        mit_train[2],
+        tracks,
+        fraction=MILD_NOISE_FRACTION_OF_NORMAL,
+        snr_levels=MILD_NOISE_SNR_LEVELS_DB,
+        seed=SEED + 10,
+        label=pp.LABEL_NORMAL,
+    )
+    mild_test = mix_noise_onto_normal_windows(
+        mit_test[0],
+        mit_test[1],
+        mit_test[2],
+        tracks,
+        fraction=MILD_NOISE_FRACTION_OF_NORMAL,
+        snr_levels=MILD_NOISE_SNR_LEVELS_DB,
+        seed=SEED + 11,
+        label=pp.LABEL_NORMAL,
+    )
+
     logger.info("=== AFDB ===")
     af_train, af_test = process_afdb(afdb_dir, sos)
 
-    X_tr, y_tr, r_tr = _merge([mit_train, nst_train, af_train, mix_train])
-    X_te, y_te, r_te = _merge([mit_test, nst_test, af_test, mix_test])
+    X_tr, y_tr, r_tr = _merge([mit_train, nst_train, af_train, mix_train, mild_train])
+    X_te, y_te, r_te = _merge([mit_test, nst_test, af_test, mix_test, mild_test])
 
     rng = np.random.default_rng(SEED)
     perm_tr = rng.permutation(X_tr.shape[0])

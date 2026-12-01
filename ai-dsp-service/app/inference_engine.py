@@ -17,8 +17,8 @@ NORMAL_CLASS: Final[int] = 0
 PATHOLOGY_CLASS: Final[int] = 1 
 NOISE_CLASS: Final[int] = 2 
 
-TAU_AFIB: Final[float] = 0.20 
-NOISE_OVERRIDE_THRESHOLD: Final[float] = 0.50 
+TAU_AFIB: Final[float] = 0.50
+NOISE_OVERRIDE_THRESHOLD: Final[float] = 0.50
 WINDOW_SHAPE: Final[tuple[int, int, int]] = (1, 1, 1000) 
 
 DEFAULT_MODEL_PATH: Final[Path] = (

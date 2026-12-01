@@ -34,13 +34,24 @@ PATHOLOGY_CLASS: Final[int] = 1
 NOISE_CLASS: Final[int] = 2
 MACRO_F1_TARGET: Final[float] = 0.85
 PATHOLOGY_RECALL_TARGET: Final[float] = 0.88
-SAMPLER_TARGET_RATIOS: Final[tuple[float, float, float]] = (0.45, 0.35, 0.20)
-CE_CLASS_WEIGHTS: Final[tuple[float, float, float]] = (1.0, 1.2, 1.8)
+SAMPLER_TARGET_RATIOS: Final[tuple[float, float, float]] = (0.40, 0.32, 0.28) # частка вікон у батчах для кожного класу
+LABEL_SMOOTHING: Final[float] = 0.05
+GRAD_CLIP_NORM: Final[float] = 1.0
+AUG_PROB: Final[float] = 0.5 
+DEFAULT_VAL_SIZE: Final[float] = 0.25
+RECALL_FLOOR: Final[float] = 0.80
 NOISE_OVERRIDE_THRESHOLD: Final[float] = 0.5
-TAU_SEARCH_MIN: Final[float] = 0.20
-TAU_SEARCH_MAX: Final[float] = 0.70
+DEFAULT_TAU_AFIB: Final[float] = 0.5
+CALIBRATION_MIN_GAIN: Final[float] = 0.01
+TAU_SEARCH_MIN: Final[float] = 0.10
+TAU_SEARCH_MAX: Final[float] = 0.90
 TAU_SEARCH_STEP: Final[float] = 0.02
-TAU_PREFERENCE: Final[float] = 0.35
+TAU_NOISE_SEARCH_MIN: Final[float] = 0.30
+TAU_NOISE_SEARCH_MAX: Final[float] = 0.90
+TAU_NOISE_SEARCH_STEP: Final[float] = 0.05
+EMA_DECAY: Final[float] = 0.999
+SPLIT_SEARCH_TRIALS: Final[int] = 300
+SPLIT_MIN_PATIENTS_PER_CLASS: Final[int] = 2
 
 class ECGDataset(Dataset):
 
@@ -80,12 +91,16 @@ def _augment_window(window: np.ndarray) -> np.ndarray:
     out = np.roll(out, shift)
     scale = float(np.random.uniform(0.85, 1.15))
     out *= scale
-    noise_std = float(np.random.uniform(0.01, 0.08))
-    out += np.random.normal(0.0, noise_std, size=out.shape).astype(np.float32)
-    amp = float(np.random.uniform(0.02, 0.15))
-    freq = float(np.random.uniform(0.1, 0.4))
-    t = np.arange(out.shape[0], dtype=np.float32) / 100.0
-    out += (amp * np.sin(2.0 * np.pi * freq * t)).astype(np.float32)
+    # Noise / drift are applied independently with probability AUG_PROB so the model
+    # also sees clean windows (otherwise every Normal window looked slightly noisy).
+    if np.random.random() < AUG_PROB:
+        noise_std = float(np.random.uniform(0.01, 0.08))
+        out += np.random.normal(0.0, noise_std, size=out.shape).astype(np.float32)
+    if np.random.random() < AUG_PROB:
+        amp = float(np.random.uniform(0.02, 0.15))
+        freq = float(np.random.uniform(0.1, 0.4))
+        t = np.arange(out.shape[0], dtype=np.float32) / 100.0
+        out += (amp * np.sin(2.0 * np.pi * freq * t)).astype(np.float32)
     return out
 
 def set_seed(seed: int = 42) -> None:
@@ -154,62 +169,91 @@ def pathology_recall(y_true: np.ndarray, y_pred: np.ndarray) -> float:
         )[1][PATHOLOGY_CLASS]
     )
 
-def calibrate_afib_threshold(
+def calibrate_thresholds(
     y_true: np.ndarray,
     y_prob: np.ndarray,
     *,
-    tau_min: float = TAU_SEARCH_MIN,
-    tau_max: float = TAU_SEARCH_MAX,
-    tau_step: float = TAU_SEARCH_STEP,
-    recall_target: float = PATHOLOGY_RECALL_TARGET,
-) -> tuple[float, dict[str, float]]:
-    taus = np.round(
-        np.arange(tau_min, tau_max + 1e-9, tau_step),
-        decimals=4,
-    )
-    candidates: list[tuple[float, float, float]] = []
-    for tau in taus:
-        preds = predict_with_thresholds(y_prob, tau=float(tau))
-        rec = pathology_recall(y_true, preds)
+    tau_grid: np.ndarray | None = None,
+    noise_grid: np.ndarray | None = None,
+    recall_floor: float = RECALL_FLOOR,
+) -> tuple[float, float, dict[str, float]]:
+    """Підбір порогів для класифікації за допомогою перевірки на валідаційних даних
+    Args:
+        y_true: (N, ) - дійсні мітки класів
+        y_prob: (N, num_classes) - предсказані ймовірності
+        tau_grid: (M, ) - сітка значень tau_afib
+        noise_grid: (K, ) - сітка значень tau_noise
+        recall_floor: (float) - мінімальний рівень відгуку
+    Returns:
+        tau_afib: (float) - вибрані значення tau_afib
+        tau_noise: (float) - вибрані значення tau_noise
+        info: (dict) - інформація про вибрані пороги
+    """
+    if tau_grid is None:
+        tau_grid = np.round(
+            np.arange(TAU_SEARCH_MIN, TAU_SEARCH_MAX + 1e-9, TAU_SEARCH_STEP), 4
+        )
+    if noise_grid is None:
+        noise_grid = np.round(
+            np.arange(
+                TAU_NOISE_SEARCH_MIN,
+                TAU_NOISE_SEARCH_MAX + 1e-9,
+                TAU_NOISE_SEARCH_STEP,
+            ),
+            4,
+        )
+
+    def _score(tau_afib: float, tau_noise: float) -> tuple[tuple[float, ...], dict[str, float]]:
+        preds = predict_with_thresholds(
+            y_prob, tau=float(tau_afib), noise_threshold=float(tau_noise)
+        )
+        _, rec, _, _ = precision_recall_fscore_support(
+            y_true, preds, labels=list(range(NUM_CLASSES)), zero_division=0
+        )
         macro = float(f1_score(y_true, preds, average="macro", zero_division=0))
-        candidates.append((float(tau), rec, macro))
-        logger.debug("tau=%.2f | path_rec=%.4f | macro_f1=%.4f", tau, rec, macro)
+        min_rec = float(np.min(rec))
+        feasible = min_rec >= recall_floor
+        info = {
+            "tau": float(tau_afib),
+            "noise_threshold": float(tau_noise),
+            "macro_f1": macro,
+            "min_class_recall": min_rec,
+            "pathology_recall": float(rec[PATHOLOGY_CLASS]),
+            "floor_met": float(feasible),
+        }
+        return (1.0 if feasible else 0.0, macro), info
 
-    def _prefer_tau_near_target(cands: list[tuple[float, float, float]]) -> tuple[float, float, float]:
-        return min(cands, key=lambda c: (abs(c[0] - TAU_PREFERENCE), c[0]))
+    default_key, default_info = _score(DEFAULT_TAU_AFIB, NOISE_OVERRIDE_THRESHOLD)
 
-    meeting = [c for c in candidates if c[1] >= recall_target]
-    if meeting:
-        best_f1 = max(c[2] for c in meeting)
-        top = [c for c in meeting if abs(c[2] - best_f1) < 1e-12]
-        best = _prefer_tau_near_target(top)
-        reason = (
-            f"recall>={recall_target:.2f}, max Macro F1, tau nearest {TAU_PREFERENCE:.2f}"
-        )
-    else:
-        best_rec = max(c[1] for c in candidates)
-        top_rec = [c for c in candidates if abs(c[1] - best_rec) < 1e-12]
-        best_f1 = max(c[2] for c in top_rec)
-        top = [c for c in top_rec if abs(c[2] - best_f1) < 1e-12]
-        best = _prefer_tau_near_target(top)
-        reason = (
-            f"max Pathology Recall (target unmet), then Macro F1, "
-            f"tau nearest {TAU_PREFERENCE:.2f}"
-        )
+    best_key = default_key
+    best = default_info
+    for tau_noise in noise_grid:
+        for tau_afib in tau_grid:
+            key, info = _score(float(tau_afib), float(tau_noise))
+            if key > best_key:
+                best_key, best = key, info
 
-    summary = {
-        "tau": best[0],
-        "pathology_recall": best[1],
-        "macro_f1": best[2],
-    }
-    logger.info(
-        "Calibrated tau=%.2f | val path_rec=%.4f | val macro_f1=%.4f | rule=%s",
-        best[0],
-        best[1],
-        best[2],
-        reason,
+    accepted = best is not default_info and (
+        best_key[0] > default_key[0]
+        or best_key[1] >= default_key[1] + CALIBRATION_MIN_GAIN
     )
-    return best[0], summary
+    chosen = best if accepted else default_info
+
+    logger.info(
+        "Thresholds %s: tau_afib=%.2f tau_noise=%.2f | val macro_f1=%.4f "
+        "(default pair: %.4f) | min_class_recall=%.4f | path_rec=%.4f | "
+        "recall_floor(%.2f) %s",
+        "calibrated" if accepted else "kept at defaults (no reliable gain)",
+        chosen["tau"],
+        chosen["noise_threshold"],
+        chosen["macro_f1"],
+        default_info["macro_f1"],
+        chosen["min_class_recall"],
+        chosen["pathology_recall"],
+        recall_floor,
+        "met" if chosen["floor_met"] else "NOT met",
+    )
+    return chosen["tau"], chosen["noise_threshold"], chosen
 
 def group_train_val_split(
     X: np.ndarray,
@@ -224,18 +268,88 @@ def group_train_val_split(
     np.ndarray,
     np.ndarray,
 ]:
-    splitter = GroupShuffleSplit(
-        n_splits=1, test_size=test_size, random_state=random_state
-    )
-    train_idx, val_idx = next(splitter.split(X, y, groups=record_ids))
+    """ Груповий розподіл даних на тренувальні і валідаційні
+    Args:
+        X: (N, L) - вхідні дані
+        y: (N, ) - дійсні мітки класів
+        record_ids: (N, ) - ID пацієнтів
+        test_size: (float) - частка валідаційних даних
+        random_state: (int) - seed для генератора випадкових чисел
+    Returns:
+        X_train: (N_train, L) - тренувальні дані
+        y_train: (N_train, ) - тренувальні мітки класів
+
+    """
+    overall = np.bincount(y, minlength=NUM_CLASSES).astype(np.float64)
+    overall /= overall.sum()
+
+    best: tuple[float, np.ndarray, np.ndarray] | None = None
+    best_valid = False
+    for trial in range(SPLIT_SEARCH_TRIALS):
+        splitter = GroupShuffleSplit(
+            n_splits=1, test_size=test_size, random_state=random_state + trial
+        )
+        train_idx, val_idx = next(splitter.split(X, y, groups=record_ids))
+        val_counts = np.bincount(y[val_idx], minlength=NUM_CLASSES).astype(np.float64)
+        val_dist = val_counts / max(val_counts.sum(), 1.0)
+        dist = float(np.abs(val_dist - overall).sum())
+        patients_ok = all(
+            np.unique(record_ids[val_idx][y[val_idx] == c]).size
+            >= SPLIT_MIN_PATIENTS_PER_CLASS
+            for c in range(NUM_CLASSES)
+        )
+        if (patients_ok and not best_valid) or (
+            patients_ok == best_valid and (best is None or dist < best[0])
+        ):
+            best = (dist, train_idx, val_idx)
+            best_valid = patients_ok
+
+    assert best is not None
+    _, train_idx, val_idx = best
     logger.info(
-        "Group split: train windows=%d (patients=%d) | val windows=%d (patients=%d)",
+        "Group split: train windows=%d (patients=%d) | val windows=%d (patients=%d) | "
+        "val class dist=%s vs overall=%s | min-patients-per-class rule %s",
         train_idx.size,
         np.unique(record_ids[train_idx]).size,
         val_idx.size,
         np.unique(record_ids[val_idx]).size,
+        np.round(np.bincount(y[val_idx], minlength=NUM_CLASSES) / val_idx.size, 3),
+        np.round(overall, 3),
+        "met" if best_valid else "NOT met",
     )
     return X[train_idx], y[train_idx], X[val_idx], y[val_idx]
+
+
+class WeightEMA:
+    """Експоненціальне рухоме середнє ваг моделі"""
+
+    def __init__(self, model: nn.Module, decay: float = EMA_DECAY) -> None:
+        import copy
+
+        self.decay = decay
+        self.updates = 0
+        self.module = copy.deepcopy(model).eval()
+        for p in self.module.parameters():
+            p.requires_grad_(False)
+
+    @torch.no_grad()
+    def update(self, model: nn.Module) -> None:
+        self.updates += 1
+        d = min(self.decay, (1.0 + self.updates) / (10.0 + self.updates))
+        ema_state = self.module.state_dict()
+        for name, value in model.state_dict().items():
+            if value.dtype.is_floating_point:
+                ema_state[name].mul_(d).add_(value.detach(), alpha=1.0 - d)
+            else:
+                ema_state[name].copy_(value)
+
+
+def selection_score(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    """Балансований бал для вибору контрольної точки: 0.5*середній відгук + 0.5*мінімальний відгук"""
+    _, rec, _, _ = precision_recall_fscore_support(
+        y_true, y_pred, labels=list(range(NUM_CLASSES)), zero_division=0
+    )
+    return float(0.5 * np.mean(rec) + 0.5 * np.min(rec))
 
 @torch.no_grad()
 def evaluate(
@@ -290,6 +404,7 @@ def train_one_epoch(
     criterion: nn.Module,
     optimizer: torch.optim.Optimizer,
     device: torch.device,
+    ema: WeightEMA | None = None,
 ) -> float:
     model.train()
     total_loss = 0.0
@@ -301,7 +416,10 @@ def train_one_epoch(
         logits = model(xb)
         loss = criterion(logits, yb)
         loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=GRAD_CLIP_NORM)
         optimizer.step()
+        if ema is not None:
+            ema.update(model)
         total_loss += float(loss.item())
         n_batches += 1
     return total_loss / max(n_batches, 1)
@@ -524,9 +642,13 @@ def run_training(args: argparse.Namespace) -> None:
     )
 
     model = CardioClassifier(num_classes=NUM_CLASSES).to(device)
-    ce_weights = torch.tensor(CE_CLASS_WEIGHTS, dtype=torch.float32, device=device)
-    criterion = nn.CrossEntropyLoss(weight=ce_weights)
-    logger.info("CE class weights=%s", list(CE_CLASS_WEIGHTS))
+    criterion = nn.CrossEntropyLoss(label_smoothing=LABEL_SMOOTHING)
+    logger.info(
+        "Loss: CrossEntropy (label_smoothing=%.2f, unweighted) | grad_clip=%.1f | aug_prob=%.2f",
+        LABEL_SMOOTHING,
+        GRAD_CLIP_NORM,
+        AUG_PROB,
+    )
     optimizer = AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     scheduler = CosineAnnealingLR(
         optimizer, T_max=args.epochs, eta_min=1e-5
@@ -537,17 +659,22 @@ def run_training(args: argparse.Namespace) -> None:
         "val_loss": [],
         "val_macro_f1": [],
     }
-    best_f1 = -1.0
+    ema = WeightEMA(model, decay=EMA_DECAY)
+    best_score = -1.0
     epochs_no_improve = 0
     args.models_dir.mkdir(parents=True, exist_ok=True)
     args.figures_dir.mkdir(parents=True, exist_ok=True)
     best_path = args.models_dir / "model_best.pt"
 
     for epoch in range(1, args.epochs + 1):
-        train_loss = train_one_epoch(model, train_loader, criterion, optimizer, device)
-        val_metrics = evaluate(model, val_loader, criterion, device)
+        train_loss = train_one_epoch(
+            model, train_loader, criterion, optimizer, device, ema=ema
+        )
+        # Перевірка і збереження контрольної точки використовують зважені ваги EMA
+        val_metrics = evaluate(ema.module, val_loader, criterion, device)
         val_loss = float(val_metrics["loss"])
         val_f1 = float(val_metrics["macro_f1"])
+        score = selection_score(val_metrics["y_true"], val_metrics["y_pred"])
 
         history["train_loss"].append(train_loss)
         history["val_loss"].append(val_loss)
@@ -556,21 +683,23 @@ def run_training(args: argparse.Namespace) -> None:
         scheduler.step()
         current_lr = float(optimizer.param_groups[0]["lr"])
         logger.info(
-            "Epoch %02d/%02d | train_loss=%.4f val_loss=%.4f val_macro_f1=%.4f lr=%.2e",
+            "Epoch %02d/%02d | train_loss=%.4f val_loss=%.4f val_macro_f1=%.4f "
+            "val_select=%.4f lr=%.2e",
             epoch,
             args.epochs,
             train_loss,
             val_loss,
             val_f1,
+            score,
             current_lr,
         )
 
-        if val_f1 > best_f1 + 1e-6:
-            best_f1 = val_f1
+        if score > best_score + 1e-6:
+            best_score = score
             epochs_no_improve = 0
             save_checkpoint(
                 best_path,
-                model,
+                ema.module,
                 epoch=epoch,
                 val_macro_f1=val_f1,
                 meta={
@@ -579,15 +708,20 @@ def run_training(args: argparse.Namespace) -> None:
                     "lr": args.lr,
                     "weight_decay": args.weight_decay,
                     "sampler_target_ratios": list(SAMPLER_TARGET_RATIOS),
-                    "ce_class_weights": list(CE_CLASS_WEIGHTS),
-                    "ce_weighted": True,
+                    "label_smoothing": LABEL_SMOOTHING,
+                    "grad_clip_norm": GRAD_CLIP_NORM,
+                    "aug_prob": AUG_PROB,
+                    "val_size": args.val_size,
+                    "ema_decay": EMA_DECAY,
+                    "val_selection_score": score,
+                    "architecture": "CNN-BiLSTM-TemporalAttention+avg+max",
                 },
             )
         else:
             epochs_no_improve += 1
             if epochs_no_improve >= args.patience:
                 logger.info(
-                    "Early stopping at epoch %d (no Macro F1 improvement for %d epochs)",
+                    "Early stopping at epoch %d (no selection-score improvement for %d epochs)",
                     epoch,
                     args.patience,
                 )
@@ -610,12 +744,25 @@ def run_training(args: argparse.Namespace) -> None:
     print("=== Validation evaluation (argmax) ===")
     print_acceptance(val_metrics["y_true"], val_metrics["y_pred"])
 
-    best_tau, val_cal_summary = calibrate_afib_threshold(
-        val_metrics["y_true"], val_metrics["y_prob"]
+    if args.calibrate_thresholds:
+        best_tau, best_noise_thr, val_cal_summary = calibrate_thresholds(
+            val_metrics["y_true"], val_metrics["y_prob"]
+        )
+    else:
+        best_tau, best_noise_thr = DEFAULT_TAU_AFIB, NOISE_OVERRIDE_THRESHOLD
+        val_cal_summary = {"tau": best_tau, "noise_threshold": best_noise_thr}
+        logger.info(
+            "Thresholds fixed at defaults: tau_afib=%.2f tau_noise=%.2f "
+            "(use --calibrate-thresholds to tune on validation)",
+            best_tau,
+            best_noise_thr,
+        )
+    val_cal_pred = predict_with_thresholds(
+        val_metrics["y_prob"], tau=best_tau, noise_threshold=best_noise_thr
     )
-    val_cal_pred = predict_with_thresholds(val_metrics["y_prob"], tau=best_tau)
     print(
-        f"=== Validation evaluation (calibrated, tau={best_tau:.2f}) ==="
+        f"=== Validation evaluation (calibrated, tau_afib={best_tau:.2f}, "
+        f"tau_noise={best_noise_thr:.2f}) ==="
     )
     print_acceptance(val_metrics["y_true"], val_cal_pred)
     logger.info("Validation calibrated summary: %s", val_cal_summary)
@@ -624,8 +771,13 @@ def run_training(args: argparse.Namespace) -> None:
     print("=== Test evaluation (argmax) ===")
     print_acceptance(test_metrics["y_true"], test_metrics["y_pred"])
 
-    test_cal_pred = predict_with_thresholds(test_metrics["y_prob"], tau=best_tau)
-    print(f"=== Test evaluation (calibrated, tau={best_tau:.2f}) ===")
+    test_cal_pred = predict_with_thresholds(
+        test_metrics["y_prob"], tau=best_tau, noise_threshold=best_noise_thr
+    )
+    print(
+        f"=== Test evaluation (calibrated, tau_afib={best_tau:.2f}, "
+        f"tau_noise={best_noise_thr:.2f}) ==="
+    )
     print_acceptance(test_metrics["y_true"], test_cal_pred)
 
     plot_confusion_matrix(
@@ -644,7 +796,7 @@ def run_training(args: argparse.Namespace) -> None:
     if best_path.is_file():
         ckpt = torch.load(best_path, map_location="cpu", weights_only=False)
         ckpt["calibrated_tau"] = best_tau
-        ckpt["noise_override_threshold"] = NOISE_OVERRIDE_THRESHOLD
+        ckpt["noise_override_threshold"] = best_noise_thr
         torch.save(ckpt, best_path)
 
     export_onnx(model, args.models_dir / "cardio_model.onnx", device=device)
@@ -667,13 +819,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=Path("data/processed/dataset_test.npz"),
         help="Held-out test NPZ path",
     )
-    parser.add_argument("--epochs", type=int, default=20)
+    parser.add_argument("--epochs", type=int, default=40)
     parser.add_argument("--batch-size", type=int, default=64)
-    parser.add_argument("--lr", type=float, default=4e-4)
+    parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--weight-decay", type=float, default=1e-3)
-    parser.add_argument("--patience", type=int, default=8, help="Early-stopping patience")
-    parser.add_argument("--val-size", type=float, default=0.15)
+    parser.add_argument("--patience", type=int, default=15, help="Early-stopping patience")
+    parser.add_argument("--val-size", type=float, default=DEFAULT_VAL_SIZE)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--calibrate-thresholds",
+        action="store_true",
+        help="Tune tau_afib / tau_noise on the validation split (off by default)",
+    )
     parser.add_argument(
         "--models-dir",
         type=Path,

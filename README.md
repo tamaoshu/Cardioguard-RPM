@@ -14,9 +14,10 @@
 | `docs/` | Додаткові матеріали до пояснювальної записки |
 | `tests/` | Автоматизовані тести спільного коду |
 
-Ваги моделі розміщуються локально в `ai-dsp-service/models/`
-(`cardio_cnn_lstm.onnx`, за потреби `model_best.pt`). Набори MIT-BIH —
-у `data/raw/` (каталоги з даними не версіонуються).
+Класифікатор: CNN → BiLSTM → Temporal Attention → Softmax (3 класи:
+Normal / Arrhythmia / Noise). Ваги моделі розміщуються локально в
+`ai-dsp-service/models/` (`cardio_cnn_lstm.onnx`, за потреби `model_best.pt`).
+Набори MIT-BIH — у `data/raw/` (каталоги з даними не версіонуються).
 
 ## Запуск
 
