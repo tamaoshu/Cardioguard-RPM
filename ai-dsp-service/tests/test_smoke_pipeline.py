@@ -79,3 +79,23 @@ def test_onnx_latency_budget() -> None:
     latencies = [engine.predict(window).latency_ms for _ in range(50)]
     p50 = float(sorted(latencies)[len(latencies) // 2])
     assert p50 < 25.0, f"p50 latency {p50:.2f} ms exceeds 25 ms budget"
+
+
+def test_onnx_attention_output() -> None:
+    if not MODEL_PATH.is_file():
+        pytest.skip(f"ONNX model missing: {MODEL_PATH}")
+
+    import numpy as np
+
+    from app.inference_engine import ATTENTION_TIME_STEPS
+
+    engine = CardioInferenceEngine(MODEL_PATH)
+    window = np.random.default_rng(0).normal(0.0, 1.0, size=(1, 1, 1000)).astype(
+        np.float32
+    )
+    result = engine.predict(window)
+    assert result.attention_weights is not None
+    assert len(result.attention_weights) == ATTENTION_TIME_STEPS
+    weight_sum = float(np.sum(result.attention_weights))
+    assert abs(weight_sum - 1.0) < 1e-3
+    assert all(w >= 0.0 for w in result.attention_weights)

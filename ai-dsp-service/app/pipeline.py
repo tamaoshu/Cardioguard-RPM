@@ -263,6 +263,7 @@ class TelemetryPipeline:
                     is_match=(predicted == gt_contract),
                     inference_latency_ms=result.latency_ms,
                     alert_blocked=False,
+                    attention_weights=result.attention_weights,
                 )
                 if self.influx is not None:
                     confidence = float(

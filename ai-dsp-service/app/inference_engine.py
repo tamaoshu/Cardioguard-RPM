@@ -1,5 +1,4 @@
 
-
 from __future__ import annotations
 
 import time
@@ -10,35 +9,37 @@ from typing import Final
 import numpy as np
 import onnxruntime as ort
 
-CLASS_NAMES: Final[tuple[str, ...]] = ("Normal", "AFib", "Noise") 
-CONTRACT_KEYS: Final[tuple[str, ...]] = ("NORMAL", "ARRHYTHMIA", "NOISE") 
-NUM_CLASSES: Final[int] = 3 
-NORMAL_CLASS: Final[int] = 0 
-PATHOLOGY_CLASS: Final[int] = 1 
-NOISE_CLASS: Final[int] = 2 
+CLASS_NAMES: Final[tuple[str, ...]] = ("Normal", "AFib", "Noise")
+CONTRACT_KEYS: Final[tuple[str, ...]] = ("NORMAL", "ARRHYTHMIA", "NOISE")
+NUM_CLASSES: Final[int] = 3
+NORMAL_CLASS: Final[int] = 0
+PATHOLOGY_CLASS: Final[int] = 1
+NOISE_CLASS: Final[int] = 2
 
 TAU_AFIB: Final[float] = 0.50
 NOISE_OVERRIDE_THRESHOLD: Final[float] = 0.50
-WINDOW_SHAPE: Final[tuple[int, int, int]] = (1, 1, 1000) 
+WINDOW_SHAPE: Final[tuple[int, int, int]] = (1, 1, 1000)
+ATTENTION_TIME_STEPS: Final[int] = 125
 
 DEFAULT_MODEL_PATH: Final[Path] = (
     Path(__file__).resolve().parents[1] / "models" / "cardio_cnn_lstm.onnx"
 )
 
+
 @dataclass(frozen=True)
 class InferenceResult:
-    
-
     class_id: int
     class_name: str
     probabilities: dict[str, float]
     latency_ms: float
+    attention_weights: list[float] | None = None
+
 
 def _softmax(logits: np.ndarray) -> np.ndarray:
-    
     shifted = logits - np.max(logits, axis=-1, keepdims=True)
     exp = np.exp(shifted)
     return exp / np.sum(exp, axis=-1, keepdims=True)
+
 
 def apply_decision_thresholds(
     probs: np.ndarray,
@@ -46,7 +47,6 @@ def apply_decision_thresholds(
     tau: float = TAU_AFIB,
     noise_threshold: float = NOISE_OVERRIDE_THRESHOLD,
 ) -> int:
-    
     if probs.shape != (NUM_CLASSES,):
         raise ValueError(f"Expected probs shape ({NUM_CLASSES},), got {probs.shape}")
     if not np.isfinite(probs).all():
@@ -58,9 +58,8 @@ def apply_decision_thresholds(
         return PATHOLOGY_CLASS
     return NORMAL_CLASS
 
-class CardioInferenceEngine:
-    
 
+class CardioInferenceEngine:
     def __init__(self, model_path: str | Path | None = None) -> None:
         path = Path(model_path) if model_path is not None else DEFAULT_MODEL_PATH
         if not path.is_file():
@@ -84,12 +83,20 @@ class CardioInferenceEngine:
         if not inputs or not outputs:
             raise RuntimeError("ONNX model has no inputs or outputs")
         self._input_name: str = inputs[0].name
-        self._output_name: str = outputs[0].name
+        self._output_names: list[str] = [o.name for o in outputs]
+        self._logits_name: str = self._output_names[0]
+        self._attention_name: str | None = None
+        for name in self._output_names[1:]:
+            if "attention" in name.lower():
+                self._attention_name = name
+                break
+        if self._attention_name is None and len(self._output_names) >= 2:
+            # Dual-output export without an explicit "attention" name.
+            self._attention_name = self._output_names[1]
         self.model_name: str = path.name
         self.model_path: Path = path
 
     def predict(self, window: np.ndarray) -> InferenceResult:
-        
         arr = np.asarray(window, dtype=np.float32)
         if arr.shape != WINDOW_SHAPE:
             raise ValueError(f"Expected window shape {WINDOW_SHAPE}, got {arr.shape}")
@@ -97,8 +104,11 @@ class CardioInferenceEngine:
             raise ValueError("window contains NaN or Inf values")
 
         t0 = time.perf_counter()
+        run_names = [self._logits_name]
+        if self._attention_name is not None:
+            run_names.append(self._attention_name)
         outputs = self._session.run(
-            [self._output_name],
+            run_names,
             {self._input_name: arr},
         )
         latency_ms = (time.perf_counter() - t0) * 1000.0
@@ -106,6 +116,17 @@ class CardioInferenceEngine:
         logits = np.asarray(outputs[0], dtype=np.float64)
         if logits.ndim != 2 or logits.shape[-1] != NUM_CLASSES:
             raise RuntimeError(f"Unexpected logits shape: {logits.shape}")
+
+        attention_weights: list[float] | None = None
+        if len(outputs) >= 2:
+            attn = np.asarray(outputs[1], dtype=np.float64)
+            if attn.ndim == 2:
+                attn = attn[0]
+            if attn.ndim != 1:
+                raise RuntimeError(f"Unexpected attention shape: {attn.shape}")
+            if not np.isfinite(attn).all():
+                raise RuntimeError("attention weights contain NaN or Inf")
+            attention_weights = [float(x) for x in attn.tolist()]
 
         probs = _softmax(logits)[0]
         class_id = apply_decision_thresholds(probs)
@@ -117,4 +138,5 @@ class CardioInferenceEngine:
             class_name=CLASS_NAMES[class_id],
             probabilities=prob_dict,
             latency_ms=float(latency_ms),
+            attention_weights=attention_weights,
         )

@@ -78,7 +78,10 @@ export interface AnalysisBlock {
   is_match: boolean | null;
   inference_latency_ms: number;
   alert_blocked: boolean;
+  attention_weights?: number[] | null;
 }
+
+export const ATTENTION_TIME_STRIDE = 8;
 
 export interface ProcessedMessage {
   telemetry_token: string;

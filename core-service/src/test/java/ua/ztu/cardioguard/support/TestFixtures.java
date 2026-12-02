@@ -129,7 +129,8 @@ public final class TestFixtures {
                 "ARRHYTHMIA",
                 true,
                 12.5,
-                alertBlocked
+                alertBlocked,
+                null
         );
         return new ProcessedMessage(
                 token,

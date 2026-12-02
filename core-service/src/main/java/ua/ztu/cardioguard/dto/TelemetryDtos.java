@@ -45,7 +45,8 @@ public final class TelemetryDtos {
             @JsonProperty("ground_truth_class") String groundTruthClass,
             @JsonProperty("is_match") Boolean isMatch,
             @JsonProperty("inference_latency_ms") double inferenceLatencyMs,
-            @JsonProperty("alert_blocked") boolean alertBlocked
+            @JsonProperty("alert_blocked") boolean alertBlocked,
+            @JsonProperty("attention_weights") List<Double> attentionWeights
     ) {
     }
 

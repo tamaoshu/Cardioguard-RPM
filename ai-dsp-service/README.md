@@ -12,8 +12,9 @@
 - `model_best.pt` — контрольна точка PyTorch (для оцінки / експорту)
 
 Архітектура: CNN front-end → двошаровий BiLSTM → additive Temporal Attention
-(контекст конкатенується з avg- і max-pooling) → лінійний класифікатор (3 класи). ONNX експортує лише logits; ваги уваги
-доступні з PyTorch (`return_attention=True`) для офлайн-візуалізації.
+(контекст конкатенується з avg- і max-pooling) → лінійний класифікатор (3 класи).
+ONNX експортує `logits` і `attention` (T=125); ваги потрапляють у
+`analysis.attention_weights` для live-оверлею на фронті (upsample ×8).
 Метрики на held-out test set фіксуються у `reports/model_metrics.md` після
 запуску `python -m training.evaluate`.
 

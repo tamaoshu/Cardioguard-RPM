@@ -60,6 +60,7 @@ class AnalysisBlock(BaseModel):
     is_match: bool | None = None
     inference_latency_ms: float = 0.0
     alert_blocked: bool = False
+    attention_weights: list[float] | None = None
 
 class ProcessedMessage(BaseModel):
     

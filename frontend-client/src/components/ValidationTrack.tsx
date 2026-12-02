@@ -14,6 +14,7 @@ interface Props {
   matchRate: number;
   lastGt: string | null;
   lastPred: string | null;
+  probabilities?: Partial<Record<PredictedClass, number>> | null;
 }
 
 type ClassKind = "NORMAL" | "ARRHYTHMIA" | "NOISE" | "OTHER";
@@ -49,6 +50,7 @@ function classMark(label: string): string {
       return "?";
   }
 }
+
 function toneForClass(label: string): string {
   switch (classKind(label)) {
     case "ARRHYTHMIA":
@@ -64,14 +66,6 @@ function toneForClass(label: string): string {
 
 function inkForClass(label: string): "light" | "dark" {
   return classKind(label) === "NORMAL" ? "dark" : "light";
-}
-
-function toneForAgreement(match: boolean | null): string {
-  if (match === true) return "bg-ink";
-  if (match === false) {
-    return "bg-[repeating-linear-gradient(-45deg,#f5f5f5_0_1px,#1c1c1c_1px_5px)]";
-  }
-  return "bg-elevated";
 }
 
 function buildClassRuns(segments: Segment[]): Run[] {
@@ -95,38 +89,11 @@ function buildClassRuns(segments: Segment[]): Run[] {
   return runs;
 }
 
-function buildAgreementRuns(
-  segments: Segment[],
-  matchLabel: string,
-  mismatchLabel: string,
-): Run[] {
-  const runs: Run[] = [];
-  for (const seg of segments) {
-    const key =
-      seg.match === true ? "match" : seg.match === false ? "mismatch" : "unknown";
-    const last = runs[runs.length - 1];
-    if (last && last.key === key) {
-      last.count += 1;
-      continue;
-    }
-    runs.push({
-      key,
-      count: 1,
-      mark: seg.match === true ? "=" : seg.match === false ? "≠" : "·",
-      tip:
-        seg.match === true ? matchLabel : seg.match === false ? mismatchLabel : "—",
-      tone: toneForAgreement(seg.match),
-      ink: seg.match === true ? "dark" : "light",
-    });
-  }
-  return runs;
-}
-
 function TrackRow({ title, runs }: { title: string; runs: Run[] }) {
   return (
     <div className="space-y-1">
       <div className="text-[10px] uppercase tracking-wider text-muted">{title}</div>
-      <div className="flex h-7 overflow-hidden border border-border">
+      <div className="flex h-6 overflow-hidden border border-border">
         {runs.length === 0 ? (
           <div className="flex-1 bg-elevated" />
         ) : (
@@ -142,7 +109,7 @@ function TrackRow({ title, runs }: { title: string; runs: Run[] }) {
             >
               <span
                 className={cn(
-                  "select-none font-mono text-[11px] font-semibold leading-none",
+                  "select-none font-mono text-[10px] font-semibold leading-none",
                   run.ink === "dark" ? "text-bg" : "text-ink",
                 )}
               >
@@ -156,36 +123,46 @@ function TrackRow({ title, runs }: { title: string; runs: Run[] }) {
   );
 }
 
-function Swatch({
-  className,
-  mark,
+function ClassCard({
+  title,
   label,
-  ink,
+  accent,
+  footer,
 }: {
-  className: string;
-  mark: string;
-  label: string;
-  ink: "light" | "dark";
+  title: string;
+  label: string | null;
+  accent?: boolean;
+  footer?: string | null;
 }) {
+  const display = label ? formatClass(label) : "—";
+  const mark = label ? classMark(label) : "·";
   return (
-    <span className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted">
-      <span
-        className={cn(
-          "inline-flex h-4 w-6 items-center justify-center border border-border font-mono text-[10px] font-semibold",
-          className,
-          ink === "dark" ? "text-bg" : "text-ink",
-        )}
-        aria-hidden
-      >
-        {mark}
-      </span>
-      {label}
-    </span>
+    <div
+      className={cn(
+        "min-w-0 flex-1 border border-border bg-elevated px-3 py-3",
+        accent ? "ring-1 ring-ink/30" : null,
+      )}
+    >
+      <div className="text-[10px] uppercase tracking-wider text-muted">{title}</div>
+      <div className="mt-1 flex items-baseline gap-2">
+        <span className="font-mono text-2xl font-semibold text-ink">{mark}</span>
+        <span className="truncate font-mono text-sm text-ink">{display}</span>
+      </div>
+      {footer ? <div className="mt-2 font-mono text-[10px] text-muted">{footer}</div> : null}
+    </div>
   );
 }
 
-function metric(label: string, value: number): { label: string; value: string } {
-  return { label, value: Number.isFinite(value) ? value.toFixed(0) : "—" };
+function formatProbs(
+  probabilities: Partial<Record<PredictedClass, number>> | null | undefined,
+): string | null {
+  if (!probabilities) return null;
+  const entries: Array<[string, number]> = [
+    ["N", probabilities.NORMAL ?? 0],
+    ["A", probabilities.ARRHYTHMIA ?? 0],
+    ["S", probabilities.NOISE ?? 0],
+  ];
+  return entries.map(([k, v]) => `${k} ${(v * 100).toFixed(0)}%`).join(" · ");
 }
 
 export function ValidationTrack({
@@ -195,6 +172,7 @@ export function ValidationTrack({
   matchRate,
   lastGt,
   lastPred,
+  probabilities,
 }: Props) {
   const { t } = useI18n();
   const total = confusion.tp + confusion.tn + confusion.fp + confusion.fn;
@@ -212,21 +190,9 @@ export function ValidationTrack({
       ? normalizeForCompare(lastGt) === normalizeForCompare(lastPred)
       : null;
 
-  const agreementSegments =
-    groundTruth.length > 0
-      ? groundTruth.map((seg, i) => ({
-          label: predicted[i]?.label ?? seg.label,
-          match: seg.match ?? predicted[i]?.match ?? null,
-        }))
-      : [];
-
   const gtRuns = buildClassRuns(groundTruth);
   const aiRuns = buildClassRuns(predicted);
-  const agreementRuns = buildAgreementRuns(
-    agreementSegments,
-    t("segmentMatch"),
-    t("segmentMismatch"),
-  );
+  const probsLine = formatProbs(probabilities);
 
   return (
     <div className="border border-border bg-surface p-4">
@@ -234,77 +200,48 @@ export function ValidationTrack({
         <div>
           <h3 className="text-sm font-medium">{t("validationTrack")}</h3>
           <p className="text-xs text-muted">
-            {t("lastWindow")}:{" "}
-            <span className="font-mono text-ink">
-              {lastGt ? `${classMark(lastGt)} ${formatClass(lastGt)}` : "—"} →{" "}
-              {lastPred ? `${classMark(lastPred)} ${formatClass(lastPred)}` : "—"}
-            </span>
-            {lastMatch !== null ? (
-              <span className={cn("ml-2 font-mono", lastMatch ? "text-ink" : "text-muted")}>
-                {lastMatch ? `= ${t("segmentMatch")}` : `≠ ${t("segmentMismatch")}`}
-              </span>
-            ) : null}
+            {t("matchRate")}:{" "}
+            <span className="font-mono text-ink">{(matchRate * 100).toFixed(1)}%</span>
+            <span className="text-muted"> · n={total}</span>
           </p>
         </div>
-        <div className="font-mono text-sm">
-          {t("matchRate")}: <span className="text-ink">{(matchRate * 100).toFixed(1)}%</span>
-          <span className="text-muted"> · n={total}</span>
+        <div className="flex flex-wrap gap-3 text-[10px] uppercase tracking-wider text-muted">
+          <span>N {t("classNormal")}</span>
+          <span>A {t("classArrhythmia")}</span>
+          <span>S {t("classNoise")}</span>
         </div>
       </div>
 
-      <div className="mb-3 flex flex-wrap gap-x-4 gap-y-2">
-        <Swatch
-          className={toneForClass("NORMAL")}
-          mark="N"
-          label={t("classNormal")}
-          ink="dark"
-        />
-        <Swatch
-          className={toneForClass("ARRHYTHMIA")}
-          mark="A"
-          label={t("classArrhythmia")}
-          ink="light"
-        />
-        <Swatch className={toneForClass("NOISE")} mark="S" label={t("classNoise")} ink="light" />
-        <Swatch
-          className={toneForAgreement(true)}
-          mark="="
-          label={t("segmentMatch")}
-          ink="dark"
-        />
-        <Swatch
-          className={toneForAgreement(false)}
-          mark="≠"
-          label={t("segmentMismatch")}
-          ink="light"
+      <div className="mb-3 flex flex-wrap items-stretch gap-2">
+        <ClassCard title={t("groundTruth")} label={lastGt} />
+        <div className="flex w-10 shrink-0 items-center justify-center font-mono text-lg text-muted">
+          {lastMatch === true ? "=" : lastMatch === false ? "≠" : "·"}
+        </div>
+        <ClassCard
+          title={t("aiInference")}
+          label={lastPred}
+          accent
+          footer={probsLine}
         />
       </div>
 
       <div className="space-y-2">
         <TrackRow title={t("groundTruth")} runs={gtRuns} />
-        <TrackRow title={t("agreementTrack")} runs={agreementRuns} />
         <TrackRow title={t("aiInference")} runs={aiRuns} />
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {[
-          metric("TP", confusion.tp),
-          metric("TN", confusion.tn),
-          metric("FP", confusion.fp),
-          metric("FN", confusion.fn),
-        ].map((cell) => (
-          <div key={cell.label} className="border border-border bg-elevated px-3 py-2">
-            <div className="text-[10px] uppercase tracking-wider text-muted">{cell.label}</div>
-            <div className="font-mono text-lg">{cell.value}</div>
-          </div>
-        ))}
-      </div>
-
-      <div className="mt-3 flex flex-wrap gap-4 font-mono text-xs text-muted">
-        <span>F1 {(f1 * 100).toFixed(1)}%</span>
-        <span>Sens {(sensitivity * 100).toFixed(1)}%</span>
-        <span>Spec {(specificity * 100).toFixed(1)}%</span>
-      </div>
+      <details className="mt-3 border border-border bg-elevated px-3 py-2">
+        <summary className="cursor-pointer text-xs text-muted">{t("sessionDetails")}</summary>
+        <div className="mt-2 flex flex-wrap gap-3 font-mono text-xs text-muted">
+          <span>TP {confusion.tp}</span>
+          <span>TN {confusion.tn}</span>
+          <span>FP {confusion.fp}</span>
+          <span>FN {confusion.fn}</span>
+          <span>F1 {(f1 * 100).toFixed(1)}%</span>
+          <span>Sens {(sensitivity * 100).toFixed(1)}%</span>
+          <span>Spec {(specificity * 100).toFixed(1)}%</span>
+        </div>
+      </details>
     </div>
   );
 }

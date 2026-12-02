@@ -77,6 +77,8 @@ export function PatientLiveView() {
   const [soapReport, setSoapReport] = useState<ClinicalReport | null>(null);
   const [clearBusy, setClearBusy] = useState(false);
   const [clearMessage, setClearMessage] = useState<string | null>(null);
+  const [showFiltered, setShowFiltered] = useState(true);
+  const [showAttention, setShowAttention] = useState(true);
 
   const telemetry = usePatientTelemetry(patient?.telemetryToken);
   const { counts, matchRate, push, reset } = useConfusionMatrix();
@@ -331,7 +333,16 @@ export function PatientLiveView() {
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-4">
-          <WaveformCanvas raw={telemetry.raw} filtered={telemetry.filtered} />
+          <WaveformCanvas
+            raw={telemetry.raw}
+            filtered={telemetry.filtered}
+            attentionSnapshot={telemetry.attentionSnapshot}
+            samplesReceived={telemetry.samplesReceived}
+            showFiltered={showFiltered}
+            showAttention={showAttention}
+            onToggleFiltered={setShowFiltered}
+            onToggleAttention={setShowAttention}
+          />
           <ValidationTrack
             groundTruth={telemetry.gtSegments}
             predicted={telemetry.aiSegments}
@@ -339,6 +350,7 @@ export function PatientLiveView() {
             matchRate={matchRate}
             lastGt={telemetry.lastGt}
             lastPred={telemetry.lastPred}
+            probabilities={telemetry.analysis?.probabilities}
           />
           <div className="grid min-w-0 gap-4 lg:grid-cols-2">
             <HrvMetrics analysis={telemetry.analysis} risk={telemetry.risk} />

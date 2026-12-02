@@ -47,6 +47,53 @@ async def test_filter_chunk_preview_tracks_live_raw() -> None:
     joined = np.concatenate(previews[-10:])
     assert float(np.std(joined)) > 1e-3
 
+
+@pytest.mark.asyncio
+async def test_display_preview_band_differs_from_inference_band() -> None:
+    """Перегляд осцилографа використовує ширшу смугу, ніж вхідне вікно моделі"""
+    from app.dsp_pipeline import F_HIGH, F_HIGH_DISPLAY, bandpass_filter, design_bandpass_sos
+
+    assert F_HIGH_DISPLAY > F_HIGH
+    rng = np.random.default_rng(0)
+    # Mix low-rate beat-like pulse with mid-band content around ~20 Hz.
+    t = np.arange(400, dtype=np.float64) / 100.0
+    signal = np.sin(2 * np.pi * 1.5 * t) + 0.4 * np.sin(2 * np.pi * 20.0 * t)
+    signal += 0.05 * rng.normal(size=t.shape)
+
+    sos_model = design_bandpass_sos(fs=100, f_high=F_HIGH)
+    sos_display = design_bandpass_sos(fs=100, f_high=F_HIGH_DISPLAY)
+    model = bandpass_filter(signal, fs=100, sos=sos_model)
+    display = bandpass_filter(signal, fs=100, sos=sos_display)
+    # Display path should retain more energy (wider passband).
+    assert float(np.std(display)) > float(np.std(model))
+
+
+@pytest.mark.asyncio
+async def test_filter_preview_matches_trailing_window_length() -> None:
+    """Потікові відфільтровані фрагменти залишаються синхронізованими з оригіналом; готове вікно має довжину 1000"""
+    buf = ECGRingBuffer()
+    engine = SyntheticSignalEngine(
+        params=SyntheticParams(bpm=75, rhythm_type="normal", noise_level=0.05)
+    )
+    raw_joined: list[float] = []
+    filt_joined: list[float] = []
+    for _ in range(150):
+        batch = engine.generate_batch(10)
+        raw = batch.samples.tolist()
+        await buf.append_samples(raw)
+        preview = await buf.filter_chunk_preview(raw)
+        assert len(preview) == len(raw)
+        raw_joined.extend(raw)
+        filt_joined.extend(preview)
+
+    assert len(raw_joined) == len(filt_joined)
+    assert buf.is_ready()
+    window = await buf.get_window_result()
+    assert window.filtered_window.shape[0] == WINDOW_SAMPLES
+    tail = np.asarray(filt_joined[-WINDOW_SAMPLES:], dtype=np.float64)
+    assert np.isfinite(tail).all()
+    assert float(np.std(tail)) > 1e-4
+
 def test_sqi_low_on_white_noise() -> None:
     rng = np.random.default_rng(0)
     noise = rng.normal(0.0, 1.0, size=WINDOW_SAMPLES)

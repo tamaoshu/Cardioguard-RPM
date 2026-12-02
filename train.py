@@ -503,6 +503,17 @@ def plot_roc_curves(
     logger.info("Wrote %s", save_path)
     return auc_scores
 
+class _OnnxAttentionExportWrapper(nn.Module):
+    """Обгортка для експортування моделі з вагами уваги"""
+
+    def __init__(self, model: nn.Module) -> None:
+        super().__init__()
+        self.model = model
+
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return self.model(x, return_attention=True)  # type: ignore[misc]
+
+
 def export_onnx(
     model: nn.Module,
     onnx_path: Path,
@@ -511,16 +522,18 @@ def export_onnx(
     onnx_path.parent.mkdir(parents=True, exist_ok=True)
     model.eval()
     dummy = torch.randn(1, 1, WINDOW_SAMPLES, device=device)
+    export_model = _OnnxAttentionExportWrapper(model).to(device).eval()
 
     torch.onnx.export(
-        model,
+        export_model,
         dummy,
         str(onnx_path),
         input_names=["input"],
-        output_names=["logits"],
+        output_names=["logits", "attention"],
         dynamic_axes={
             "input": {0: "batch_size"},
             "logits": {0: "batch_size"},
+            "attention": {0: "batch_size"},
         },
         opset_version=17,
         do_constant_folding=True,
@@ -535,15 +548,28 @@ def export_onnx(
     onnx.checker.check_model(onnx_model)
 
     with torch.no_grad():
-        torch_out = model(dummy).detach().cpu().numpy()
+        torch_logits, torch_attn = export_model(dummy)
+        torch_logits_np = torch_logits.detach().cpu().numpy()
+        torch_attn_np = torch_attn.detach().cpu().numpy()
 
     session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
-    ort_out = session.run(None, {"input": dummy.detach().cpu().numpy()})[0]
-    max_diff = float(np.max(np.abs(torch_out - ort_out)))
-    if max_diff >= 1e-4:
-        logger.warning("ONNX verification max abs diff=%.6g (>= 1e-4)", max_diff)
+    ort_outs = session.run(None, {"input": dummy.detach().cpu().numpy()})
+    if len(ort_outs) < 2:
+        raise RuntimeError(f"Expected 2 ONNX outputs, got {len(ort_outs)}")
+    max_diff_logits = float(np.max(np.abs(torch_logits_np - ort_outs[0])))
+    max_diff_attn = float(np.max(np.abs(torch_attn_np - ort_outs[1])))
+    if max_diff_logits >= 1e-4 or max_diff_attn >= 1e-4:
+        logger.warning(
+            "ONNX verification diffs logits=%.6g attention=%.6g",
+            max_diff_logits,
+            max_diff_attn,
+        )
     else:
-        logger.info("ONNX verification OK | max abs diff=%.6g", max_diff)
+        logger.info(
+            "ONNX verification OK | logits max abs diff=%.6g | attention max abs diff=%.6g",
+            max_diff_logits,
+            max_diff_attn,
+        )
 
 def save_checkpoint(
     path: Path,

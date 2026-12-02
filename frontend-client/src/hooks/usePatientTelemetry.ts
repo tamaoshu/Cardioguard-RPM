@@ -6,6 +6,7 @@ import type {
   RiskStatusPayload,
 } from "../types";
 import { RING_CAPACITY } from "../types";
+import type { AttentionSnapshot } from "../lib/attention";
 import {
   alertsDestination,
   getSharedStompClient,
@@ -31,6 +32,8 @@ interface TelemetryState {
   lastPred: string | null;
   pSeries: Array<{ t: number; p: number }>;
   signalSource: string | null;
+  samplesReceived: number;
+  attentionSnapshot: AttentionSnapshot | null;
 }
 
 const MAX_SEGMENTS = 60;
@@ -41,6 +44,15 @@ function pushRing(prev: number[], chunk: number[] | undefined): number[] {
   const next = prev.length === 0 ? chunk.slice() : prev.concat(chunk);
   if (next.length <= RING_CAPACITY) return next;
   return next.slice(next.length - RING_CAPACITY);
+}
+
+function alignRings(raw: number[], filtered: number[]): { raw: number[]; filtered: number[] } {
+  const n = Math.min(raw.length, filtered.length, RING_CAPACITY);
+  if (raw.length === n && filtered.length === n) return { raw, filtered };
+  return {
+    raw: raw.slice(raw.length - n),
+    filtered: filtered.slice(filtered.length - n),
+  };
 }
 
 function pushSegment(
@@ -67,6 +79,8 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
     lastPred: null,
     pSeries: [],
     signalSource: null,
+    samplesReceived: 0,
+    attentionSnapshot: null,
   });
 
   const onWindowReadyRef = useRef<((msg: ProcessedMessage) => void) | null>(null);
@@ -88,6 +102,8 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
       lastPred: null,
       pSeries: [],
       signalSource: null,
+      samplesReceived: 0,
+      attentionSnapshot: null,
     });
 
     const unsubTelemetry = client.subscribe(telemetryDestination(telemetryToken), (body) => {
@@ -104,13 +120,40 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
             nextSource !== prev.signalSource;
           const rawBase = sourceChanged ? [] : prev.raw;
           const filteredBase = sourceChanged ? [] : prev.filtered;
+          const rawChunk = msg.waveform_chunk?.raw;
+          const chunkLen = rawChunk?.length ?? 0;
+          const rings = alignRings(
+            pushRing(rawBase, rawChunk),
+            pushRing(filteredBase, msg.waveform_chunk?.filtered),
+          );
+          const samplesReceived = sourceChanged
+            ? chunkLen
+            : prev.samplesReceived + chunkLen;
+
+          let attentionSnapshot = sourceChanged ? null : prev.attentionSnapshot;
+          if (
+            windowReady &&
+            analysis?.attention_weights &&
+            analysis.attention_weights.length > 0
+          ) {
+            attentionSnapshot = {
+              weights: analysis.attention_weights.slice(),
+              endSampleIndex: samplesReceived,
+              timestampMs: msg.timestamp_ms ?? Date.now(),
+            };
+          } else if (sourceChanged) {
+            attentionSnapshot = null;
+          }
+
           return {
             ...prev,
             connected: true,
-            raw: pushRing(rawBase, msg.waveform_chunk?.raw),
-            filtered: pushRing(filteredBase, msg.waveform_chunk?.filtered),
+            raw: rings.raw,
+            filtered: rings.filtered,
             analysis: sourceChanged ? (windowReady ? analysis : null) : latchedAnalysis,
             signalSource: nextSource,
+            samplesReceived,
+            attentionSnapshot,
             lastGt: windowReady
               ? analysis?.ground_truth_class ?? (sourceChanged ? null : prev.lastGt)
               : sourceChanged
@@ -123,19 +166,19 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
                 : prev.lastPred,
             gtSegments: windowReady
               ? pushSegment(
-                  sourceChanged ? [] : prev.gtSegments,
-                  analysis?.ground_truth_class,
-                  analysis?.is_match ?? null,
-                )
+                sourceChanged ? [] : prev.gtSegments,
+                analysis?.ground_truth_class,
+                analysis?.is_match ?? null,
+              )
               : sourceChanged
                 ? []
                 : prev.gtSegments,
             aiSegments: windowReady
               ? pushSegment(
-                  sourceChanged ? [] : prev.aiSegments,
-                  analysis?.predicted_class,
-                  analysis?.is_match ?? null,
-                )
+                sourceChanged ? [] : prev.aiSegments,
+                analysis?.predicted_class,
+                analysis?.is_match ?? null,
+              )
               : sourceChanged
                 ? []
                 : prev.aiSegments,
@@ -145,7 +188,7 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
           onWindowReadyRef.current?.(msg);
         }
       } catch {
-  }
+      }
     });
 
     const unsubRisk = client.subscribe(riskDestination(telemetryToken), (body) => {
@@ -162,7 +205,7 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
           };
         });
       } catch {
-  }
+      }
     });
 
     const unsubAlerts = client.subscribe(alertsDestination(telemetryToken), (body) => {
@@ -173,7 +216,7 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
           return { ...prev, alerts: [alert, ...prev.alerts] };
         });
       } catch {
-  }
+      }
     });
 
     const poll = window.setInterval(() => {
@@ -216,6 +259,8 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
       lastGt: null,
       lastPred: null,
       pSeries: [],
+      samplesReceived: 0,
+      attentionSnapshot: null,
     }));
   }, []);
 

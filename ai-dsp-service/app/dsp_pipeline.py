@@ -10,20 +10,23 @@ from typing import Final, Sequence
 import numpy as np
 from scipy.signal import butter, find_peaks, sosfiltfilt, welch
 
-FS: Final[int] = 100 
-ORDER: Final[int] = 4 
-F_LOW: Final[float] = 0.5 
-F_HIGH: Final[float] = 8.0 
-EPS: Final[float] = 1e-8 
-WINDOW_SAMPLES: Final[int] = 1000 
-CAPACITY: Final[int] = 1400  
-INFERENCE_STEP: Final[int] = 100  
-TRANSIENT_SAMPLES: Final[int] = CAPACITY - WINDOW_SAMPLES  
-MS_PER_SAMPLE: Final[float] = 1000.0 / FS 
-PEAK_DISTANCE: Final[int] = 33  
-PEAK_HEIGHT: Final[float] = 0.5 
-SQI_THRESHOLD: Final[float] = 0.45 
-AMPLITUDE_CLIP: Final[float] = 5.0  
+FS: Final[int] = 100
+ORDER: Final[int] = 4
+F_LOW: Final[float] = 0.5
+# Модель / тренувальна смуга (повинна бути зіставлена з preprocess_data.F_HIGH).
+F_HIGH: Final[float] = 8.0
+# Ширша смуга лише для перегляду осцилографа (кращий QRS); не використовується для інференсу.
+F_HIGH_DISPLAY: Final[float] = 40.0
+EPS: Final[float] = 1e-8
+WINDOW_SAMPLES: Final[int] = 1000
+CAPACITY: Final[int] = 1400
+INFERENCE_STEP: Final[int] = 100
+TRANSIENT_SAMPLES: Final[int] = CAPACITY - WINDOW_SAMPLES
+MS_PER_SAMPLE: Final[float] = 1000.0 / FS
+PEAK_DISTANCE: Final[int] = 33
+PEAK_HEIGHT: Final[float] = 0.5
+SQI_THRESHOLD: Final[float] = 0.45
+AMPLITUDE_CLIP: Final[float] = 5.0
 
 def design_bandpass_sos(
     fs: float = FS,
@@ -193,7 +196,12 @@ class ECGRingBuffer:
         self._buf: deque[float] = deque(maxlen=self._capacity)
         self._samples_since_inference: int = 0
         self._lock: asyncio.Lock = asyncio.Lock()
-        self._sos: np.ndarray = design_bandpass_sos(fs=FS)
+        self._sos: np.ndarray = design_bandpass_sos(
+            fs=FS, order=ORDER, f_low=F_LOW, f_high=F_HIGH
+        )
+        self._sos_display: np.ndarray = design_bandpass_sos(
+            fs=FS, order=ORDER, f_low=F_LOW, f_high=F_HIGH_DISPLAY
+        )
 
     @property
     def capacity(self) -> int:
@@ -237,7 +245,9 @@ class ECGRingBuffer:
             return True
 
     async def filter_chunk_preview(self, raw_chunk: Sequence[float]) -> list[float]:
-        
+        """Потіковий відфільтрований сигнал для перегляду (смуга 0.5–40 Гц).
+            Інференс все ще використовує get_window_result з смугою тренування 0.5–8 Гц.
+        """
         chunk = np.asarray(list(raw_chunk), dtype=np.float64)
         if chunk.ndim != 1:
             raise ValueError(f"raw_chunk must be 1-D, got shape {chunk.shape}")
@@ -249,7 +259,7 @@ class ECGRingBuffer:
             if len(self._buf) == 0:
                 return [0.0] * n
             raw = np.asarray(self._buf, dtype=np.float64)
-            sos = self._sos
+            sos = self._sos_display
 
         if raw.size < 15:
             return [float(x) for x in chunk.tolist()]
@@ -268,7 +278,6 @@ class ECGRingBuffer:
         return [float(x) for x in filtered[-n:].tolist()]
 
     async def get_window_result(self) -> WindowResult:
-        
         async with self._lock:
             if not self.is_ready():
                 raise RuntimeError(
