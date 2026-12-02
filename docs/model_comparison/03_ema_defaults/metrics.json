@@ -1,0 +1,88 @@
+{
+  "id": "03_ema_defaults",
+  "title": "EMA + selection score, пороги 0.5/0.5",
+  "axis": "Стабілізація навчання (EMA) та дефолтні пороги",
+  "checkpoint_meta": {
+    "epoch": 2,
+    "lr": 0.0003,
+    "tau_afib": 0.5,
+    "tau_noise": 0.5,
+    "use_attention": true,
+    "architecture": "CNN-BiLSTM-TemporalAttention+avg+max",
+    "protocol": null,
+    "aug_prob": 0.5,
+    "ema_decay": 0.999,
+    "source_checkpoint": "C:/Users/yozor/Desktop/history/diploma/backups/ema_defaults_2026-12-01/models/model_best.pt"
+  },
+  "metrics": {
+    "macro_f1": 0.8522995655367612,
+    "min_class_recall": 0.7716865105325134,
+    "pathology_recall": 0.8149936759802231,
+    "precision_per_class": [
+      0.8749258688174594,
+      0.8028998640688718,
+      0.9269212635549269
+    ],
+    "recall_per_class": [
+      0.9389040921529943,
+      0.8149936759802231,
+      0.7716865105325134
+    ],
+    "f1_per_class": [
+      0.9057866462010744,
+      0.808901569186876,
+      0.8422104812223333
+    ],
+    "support_per_class": [
+      15713,
+      8697,
+      7643
+    ],
+    "confusion_matrix": [
+      [
+        14753,
+        634,
+        326
+      ],
+      [
+        1470,
+        7088,
+        139
+      ],
+      [
+        639,
+        1106,
+        5898
+      ]
+    ],
+    "confusion_matrix_normalized": [
+      [
+        0.9389040921529943,
+        0.04034875580729332,
+        0.02074715203971234
+      ],
+      [
+        0.16902380131079683,
+        0.8149936759802231,
+        0.01598252270898011
+      ],
+      [
+        0.08360591390815125,
+        0.14470757555933533,
+        0.7716865105325134
+      ]
+    ],
+    "roc_auc": {
+      "Normal": 0.959731577070059,
+      "AFib/Arrhythmia": 0.9425136003003282,
+      "Noise": 0.8962488428334845,
+      "macro": 0.9328313400679571
+    }
+  },
+  "class_names": [
+    "Normal",
+    "AFib/Arrhythmia",
+    "Noise"
+  ],
+  "test_npz": "C:/Users/yozor/Desktop/history/diploma/data/processed/dataset_test_ext_v3.npz"
+}

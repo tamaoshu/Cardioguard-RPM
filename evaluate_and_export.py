@@ -20,7 +20,7 @@ from sklearn.metrics import (
 )
 from torch.utils.data import DataLoader
 
-from model import CardioClassifier
+from model import CardioClassifier, build_cardio_from_checkpoint
 from train import (
     CLASS_NAMES,
     NUM_CLASSES,
@@ -50,7 +50,7 @@ def load_checkpoint(
     if not path.is_file():
         raise FileNotFoundError(f"Checkpoint not found: {path}")
     ckpt = torch.load(path, map_location=device, weights_only=False)
-    model = CardioClassifier(num_classes=NUM_CLASSES).to(device)
+    model = build_cardio_from_checkpoint(ckpt, num_classes=NUM_CLASSES).to(device)
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
     tau = float(ckpt.get("calibrated_tau", 0.20))

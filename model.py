@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Final, Union, overload
+from typing import Any, Final, Mapping, Union, overload
 
 import torch
 import torch.nn as nn
@@ -51,7 +51,13 @@ class TemporalAttention(nn.Module):
 
 class CardioClassifier(nn.Module):
 
-    def __init__(self, num_classes: int = NUM_CLASSES, dropout: float = 0.3) -> None:
+    def __init__(
+        self,
+        num_classes: int = NUM_CLASSES,
+        dropout: float = 0.3,
+        *,
+        use_attention: bool = True,
+    ) -> None:
         super().__init__()
         if num_classes < 2:
             raise ValueError(f"num_classes must be >= 2, got {num_classes}")
@@ -59,6 +65,7 @@ class CardioClassifier(nn.Module):
             raise ValueError(f"dropout must be in [0, 1), got {dropout}")
 
         self.num_classes = num_classes
+        self.use_attention = bool(use_attention)
 
         self.features = nn.Sequential(
             nn.Conv1d(1, 32, kernel_size=7, stride=1, padding=3),
@@ -84,11 +91,16 @@ class CardioClassifier(nn.Module):
             dropout=dropout,
         )
 
-        self.attention = TemporalAttention(feature_dim=ATTENTION_FEATURE_DIM)
+        if self.use_attention:
+            self.attention = TemporalAttention(feature_dim=ATTENTION_FEATURE_DIM)
+            classifier_in = ATTENTION_FEATURE_DIM * 3
+        else:
+            self.attention = None
+            classifier_in = ATTENTION_FEATURE_DIM * 2
 
-        # [attention context | global avg pool | global max pool] над виходами BiLSTM
+        # З увагою: [context | avg | max]; без уваги: [avg | max]
         self.classifier = nn.Sequential(
-            nn.Linear(ATTENTION_FEATURE_DIM * 3, 64),
+            nn.Linear(classifier_in, 64),
             nn.BatchNorm1d(64),
             nn.ReLU(inplace=True),
             nn.Dropout(p=dropout),
@@ -112,7 +124,7 @@ class CardioClassifier(nn.Module):
             x: (B, 1, L) - вхідний сигнал
         Returns:
             logits: (B, num_classes) - логіти моделі
-            weights: (B, T) - ваги уваги
+            weights: (B, T) - ваги уваги (рівномірні, якщо use_attention=False)
         """
         if x.ndim != 3:
             raise ValueError(f"Expected x with shape (B, 1, L), got {tuple(x.shape)}")
@@ -122,11 +134,45 @@ class CardioClassifier(nn.Module):
         feats = self.features(x)
         seq = feats.permute(0, 2, 1).contiguous()
         lstm_out, _ = self.lstm(seq)
-        context, weights = self.attention(lstm_out)
         avg_pool = torch.mean(lstm_out, dim=1)
         max_pool = torch.max(lstm_out, dim=1).values
-        fused = torch.cat([context, avg_pool, max_pool], dim=-1)
+        if self.use_attention:
+            assert self.attention is not None
+            context, weights = self.attention(lstm_out)
+            fused = torch.cat([context, avg_pool, max_pool], dim=-1)
+        else:
+            # Фіксовані ваги для рівномірного розподілу уваги
+            t = lstm_out.shape[1]
+            weights = lstm_out.new_full((lstm_out.shape[0], t), 1.0 / float(t))
+            fused = torch.cat([avg_pool, max_pool], dim=-1)
         logits = self.classifier(fused)
         if return_attention:
             return logits, weights
         return logits
+
+
+def use_attention_from_checkpoint(ckpt: Mapping[str, Any]) -> bool:
+    """Визначення, чи була модель тренована з увагою"""
+    meta = ckpt.get("meta") or {}
+    if "use_attention" in meta:
+        return bool(meta["use_attention"])
+    state = ckpt.get("model_state_dict") or {}
+    if any(str(k).startswith("attention.") for k in state):
+        return True
+    weight = state.get("classifier.0.weight")
+    if weight is not None and getattr(weight, "shape", None) is not None:
+        return int(weight.shape[1]) == ATTENTION_FEATURE_DIM * 3
+    return True
+
+
+def build_cardio_from_checkpoint(
+    ckpt: Mapping[str, Any],
+    *,
+    num_classes: int = NUM_CLASSES,
+    dropout: float = 0.3,
+) -> CardioClassifier:
+    return CardioClassifier(
+        num_classes=num_classes,
+        dropout=dropout,
+        use_attention=use_attention_from_checkpoint(ckpt),
+    )

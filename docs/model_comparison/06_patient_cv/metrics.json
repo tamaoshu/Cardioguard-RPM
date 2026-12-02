@@ -1,0 +1,88 @@
+{
+  "id": "06_patient_cv",
+  "title": "Patient-grouped 5-fold CV (фінальний вибір)",
+  "axis": "Протокол валідації / вибір епохи",
+  "checkpoint_meta": {
+    "epoch": 12,
+    "lr": 0.0003,
+    "tau_afib": 0.5,
+    "tau_noise": 0.5,
+    "use_attention": true,
+    "architecture": "CNN-BiLSTM-TemporalAttention+avg+max",
+    "protocol": "5-fold StratifiedGroupKFold OOF, final fit on all train patients",
+    "aug_prob": null,
+    "ema_decay": 0.999,
+    "source_checkpoint": "C:/Users/yozor/Desktop/history/diploma/models/cv/model_best.pt"
+  },
+  "metrics": {
+    "macro_f1": 0.8563243197841034,
+    "min_class_recall": 0.7877796676697632,
+    "pathology_recall": 0.8652408876624124,
+    "precision_per_class": [
+      0.9056412208896504,
+      0.7866401839849467,
+      0.8949167657550535
+    ],
+    "recall_per_class": [
+      0.9082924966588175,
+      0.8652408876624124,
+      0.7877796676697632
+    ],
+    "f1_per_class": [
+      0.9069649211997967,
+      0.8240705251054044,
+      0.8379375130471087
+    ],
+    "support_per_class": [
+      15713,
+      8697,
+      7643
+    ],
+    "confusion_matrix": [
+      [
+        14272,
+        953,
+        488
+      ],
+      [
+        953,
+        7525,
+        219
+      ],
+      [
+        534,
+        1088,
+        6021
+      ]
+    ],
+    "confusion_matrix_normalized": [
+      [
+        0.9082924966588175,
+        0.06065041685228791,
+        0.031057086488894547
+      ],
+      [
+        0.10957801540761182,
+        0.8652408876624124,
+        0.025181096929975853
+      ],
+      [
+        0.06986785293732828,
+        0.14235247939290854,
+        0.7877796676697632
+      ]
+    ],
+    "roc_auc": {
+      "Normal": 0.9664785611645739,
+      "AFib/Arrhythmia": 0.9478486655342527,
+      "Noise": 0.8841999461529972,
+      "macro": 0.9328423909506078
+    }
+  },
+  "class_names": [
+    "Normal",
+    "AFib/Arrhythmia",
+    "Noise"
+  ],
+  "test_npz": "C:/Users/yozor/Desktop/history/diploma/data/processed/dataset_test_ext_v3.npz"
+}

@@ -620,7 +620,10 @@ def run_training(args: argparse.Namespace) -> None:
     )
     X_test, y_test, _ = load_npz_dataset(args.test_npz)
 
-    train_dataset = ECGDataset(X_train, y_train, augment=True)
+    use_attention = not bool(args.no_attention)
+    use_ema = not bool(args.no_ema)
+    aug_prob = 0.0 if args.no_augment else AUG_PROB
+    train_dataset = ECGDataset(X_train, y_train, augment=aug_prob > 0.0)
     sampler = build_weighted_sampler(y_train)
     train_loader = DataLoader(
         train_dataset,
@@ -641,13 +644,24 @@ def run_training(args: argparse.Namespace) -> None:
         num_workers=0,
     )
 
-    model = CardioClassifier(num_classes=NUM_CLASSES).to(device)
+    model = CardioClassifier(
+        num_classes=NUM_CLASSES, use_attention=use_attention
+    ).to(device)
     criterion = nn.CrossEntropyLoss(label_smoothing=LABEL_SMOOTHING)
+    arch_name = (
+        "CNN-BiLSTM-TemporalAttention+avg+max"
+        if use_attention
+        else "CNN-BiLSTM-avg+max"
+    )
     logger.info(
-        "Loss: CrossEntropy (label_smoothing=%.2f, unweighted) | grad_clip=%.1f | aug_prob=%.2f",
+        "Loss: CrossEntropy (label_smoothing=%.2f, unweighted) | grad_clip=%.1f | "
+        "aug_prob=%.2f | use_attention=%s | use_ema=%s | arch=%s",
         LABEL_SMOOTHING,
         GRAD_CLIP_NORM,
-        AUG_PROB,
+        aug_prob,
+        use_attention,
+        use_ema,
+        arch_name,
     )
     optimizer = AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     scheduler = CosineAnnealingLR(
@@ -659,7 +673,7 @@ def run_training(args: argparse.Namespace) -> None:
         "val_loss": [],
         "val_macro_f1": [],
     }
-    ema = WeightEMA(model, decay=EMA_DECAY)
+    ema = WeightEMA(model, decay=EMA_DECAY) if use_ema else None
     best_score = -1.0
     epochs_no_improve = 0
     args.models_dir.mkdir(parents=True, exist_ok=True)
@@ -670,8 +684,8 @@ def run_training(args: argparse.Namespace) -> None:
         train_loss = train_one_epoch(
             model, train_loader, criterion, optimizer, device, ema=ema
         )
-        # Перевірка і збереження контрольної точки використовують зважені ваги EMA
-        val_metrics = evaluate(ema.module, val_loader, criterion, device)
+        eval_model = ema.module if ema is not None else model
+        val_metrics = evaluate(eval_model, val_loader, criterion, device)
         val_loss = float(val_metrics["loss"])
         val_f1 = float(val_metrics["macro_f1"])
         score = selection_score(val_metrics["y_true"], val_metrics["y_pred"])
@@ -699,7 +713,7 @@ def run_training(args: argparse.Namespace) -> None:
             epochs_no_improve = 0
             save_checkpoint(
                 best_path,
-                ema.module,
+                eval_model,
                 epoch=epoch,
                 val_macro_f1=val_f1,
                 meta={
@@ -710,11 +724,13 @@ def run_training(args: argparse.Namespace) -> None:
                     "sampler_target_ratios": list(SAMPLER_TARGET_RATIOS),
                     "label_smoothing": LABEL_SMOOTHING,
                     "grad_clip_norm": GRAD_CLIP_NORM,
-                    "aug_prob": AUG_PROB,
+                    "aug_prob": aug_prob,
+                    "use_attention": use_attention,
+                    "use_ema": use_ema,
                     "val_size": args.val_size,
-                    "ema_decay": EMA_DECAY,
+                    "ema_decay": EMA_DECAY if use_ema else None,
                     "val_selection_score": score,
-                    "architecture": "CNN-BiLSTM-TemporalAttention+avg+max",
+                    "architecture": arch_name,
                 },
             )
         else:
@@ -830,6 +846,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--calibrate-thresholds",
         action="store_true",
         help="Tune tau_afib / tau_noise on the validation split (off by default)",
+    )
+    parser.add_argument(
+        "--no-attention",
+        action="store_true",
+        help="Ablation: CNN-BiLSTM with avg/max pooling only (no Temporal Attention)",
+    )
+    parser.add_argument(
+        "--no-ema",
+        action="store_true",
+        help="Ablation: disable EMA weight averaging for val/checkpointing",
+    )
+    parser.add_argument(
+        "--no-augment",
+        action="store_true",
+        help="Ablation: disable train-time window augmentation",
     )
     parser.add_argument(
         "--models-dir",

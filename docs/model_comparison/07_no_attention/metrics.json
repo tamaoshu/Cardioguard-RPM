@@ -1,0 +1,88 @@
+{
+  "id": "07_no_attention",
+  "title": "Абляція: без Temporal Attention",
+  "axis": "Архітектура (Attention)",
+  "checkpoint_meta": {
+    "epoch": 4,
+    "lr": 0.0003,
+    "tau_afib": 0.5,
+    "tau_noise": 0.5,
+    "use_attention": false,
+    "architecture": "CNN-BiLSTM-avg+max",
+    "protocol": null,
+    "aug_prob": 0.5,
+    "ema_decay": 0.999,
+    "source_checkpoint": "C:/Users/yozor/Desktop/history/diploma/docs/model_comparison/07_no_attention/model_best.pt"
+  },
+  "metrics": {
+    "macro_f1": 0.860242534002211,
+    "min_class_recall": 0.7677613502551354,
+    "pathology_recall": 0.8828331608600667,
+    "precision_per_class": [
+      0.9019189765458422,
+      0.7799674928890695,
+      0.9369311831390708
+    ],
+    "recall_per_class": [
+      0.9152930694329536,
+      0.8828331608600667,
+      0.7677613502551354
+    ],
+    "f1_per_class": [
+      0.9085568084904766,
+      0.8282185426891754,
+      0.8439522508269811
+    ],
+    "support_per_class": [
+      15713,
+      8697,
+      7643
+    ],
+    "confusion_matrix": [
+      [
+        14382,
+        1049,
+        282
+      ],
+      [
+        906,
+        7678,
+        113
+      ],
+      [
+        658,
+        1117,
+        5868
+      ]
+    ],
+    "confusion_matrix_normalized": [
+      [
+        0.9152930694329536,
+        0.06676000763698849,
+        0.017946922930057913
+      ],
+      [
+        0.10417385305277682,
+        0.8828331608600667,
+        0.01299298608715649
+      ],
+      [
+        0.08609184875049064,
+        0.14614680099437394,
+        0.7677613502551354
+      ]
+    ],
+    "roc_auc": {
+      "Normal": 0.9605387734127172,
+      "AFib/Arrhythmia": 0.9484370285895632,
+      "Noise": 0.8832010885391912,
+      "macro": 0.9307256301804906
+    }
+  },
+  "class_names": [
+    "Normal",
+    "AFib/Arrhythmia",
+    "Noise"
+  ],
+  "test_npz": "C:/Users/yozor/Desktop/history/diploma/data/processed/dataset_test_ext_v3.npz"
+}

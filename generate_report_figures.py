@@ -16,7 +16,11 @@ from sklearn.metrics import confusion_matrix
 from torch.utils.data import DataLoader
 
 from dsp_filter import FS, bandpass_filter, design_bandpass_sos
-from model import CNN_TIME_STRIDE, WINDOW_SAMPLES, CardioClassifier
+from model import (
+    CNN_TIME_STRIDE,
+    WINDOW_SAMPLES,
+    build_cardio_from_checkpoint,
+)
 from train import (
     NUM_CLASSES,
     ECGDataset,
@@ -187,7 +191,7 @@ def _compute_cm_from_checkpoint(
         "cpu" if device_cpu or not torch.cuda.is_available() else "cuda"
     )
     ckpt = torch.load(checkpoint, map_location=device, weights_only=False)
-    model = CardioClassifier(num_classes=NUM_CLASSES).to(device)
+    model = build_cardio_from_checkpoint(ckpt, num_classes=NUM_CLASSES).to(device)
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
     tau = float(ckpt.get("calibrated_tau", 0.20))
@@ -466,9 +470,15 @@ def generate_attention_overlay(
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     ckpt = torch.load(checkpoint, map_location=device, weights_only=False)
-    model = CardioClassifier(num_classes=NUM_CLASSES).to(device)
+    model = build_cardio_from_checkpoint(ckpt, num_classes=NUM_CLASSES).to(device)
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
+    if not getattr(model, "use_attention", True):
+        logger.info(
+            "Skipping attention overlay semantics for no-attention checkpoint %s "
+            "(uniform weights only)",
+            checkpoint,
+        )
 
     X_test, y_test, _ = load_npz_dataset(test_npz)
     examples = _pick_examples_per_class(X_test, y_test, max_per_class=1, seed=seed)
