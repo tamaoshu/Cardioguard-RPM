@@ -31,5 +31,10 @@ export function usePatients() {
     return created;
   }, []);
 
-  return { patients, loading, error, reload, create };
+  const remove = useCallback(async (patientId: string) => {
+    await patientsApi.deletePatient(patientId);
+    setPatients((prev) => prev.filter((p) => p.id !== patientId));
+  }, []);
+
+  return { patients, loading, error, reload, create, remove };
 }

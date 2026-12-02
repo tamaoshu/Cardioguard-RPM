@@ -112,3 +112,57 @@ async def test_external_then_start_switches_to_internal() -> None:
         assert pipeline.generator.running is True
     finally:
         await manager.stop_all()
+
+
+@pytest.mark.asyncio
+async def test_stop_session_and_invalid_control() -> None:
+    manager = _manager()
+    try:
+        await manager.ensure_session(TOKEN_A, feed_mode="internal")
+        assert await manager.stop_session(TOKEN_A) is True
+        assert await manager.stop_session(TOKEN_A) is False
+
+        await manager.dispatch_control({"command": "START_GENERATOR"})  # invalid
+        await manager.dispatch_control(
+            {
+                "telemetry_token": str(TOKEN_B),
+                "command": "STOP_GENERATOR",
+                "mode": "synthetic",
+                "params": {},
+            }
+        )
+        health = manager.aggregate_health()
+        assert health["active_count"] == 0
+        assert health["max_sessions"] == 16
+        assert isinstance(health["sessions"], list)
+    finally:
+        await manager.stop_all()
+
+
+@pytest.mark.asyncio
+async def test_dispatch_stop_on_active_and_capacity_drop() -> None:
+    manager = _manager(max_sessions=1)
+    try:
+        await manager.ensure_session(TOKEN_A, feed_mode="internal")
+        await manager.dispatch_control(
+            {
+                "telemetry_token": str(TOKEN_A),
+                "command": "STOP_GENERATOR",
+                "mode": "synthetic",
+                "params": {},
+            }
+        )
+        assert manager.get(TOKEN_A) is not None
+        assert manager.get(TOKEN_A).generator.running is False
+
+        await manager.dispatch_control(
+            {
+                "telemetry_token": str(TOKEN_B),
+                "command": "START_GENERATOR",
+                "mode": "synthetic",
+                "params": {},
+            }
+        )
+        assert manager.get(TOKEN_B) is None
+    finally:
+        await manager.stop_all()

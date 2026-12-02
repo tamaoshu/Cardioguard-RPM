@@ -33,7 +33,13 @@ class PatientServiceLoadOwnedTest {
         patientProfileRepository = mock(PatientProfileRepository.class);
         UserRepository userRepository = mock(UserRepository.class);
         PiiCryptoService piiCryptoService = mock(PiiCryptoService.class);
-        patientService = new PatientService(patientProfileRepository, userRepository, piiCryptoService);
+        patientService = new PatientService(
+                patientProfileRepository,
+                mock(ua.ztu.cardioguard.repository.ClinicalAlertRepository.class),
+                mock(ua.ztu.cardioguard.repository.ClinicalReportRepository.class),
+                userRepository,
+                piiCryptoService
+        );
 
         doctorA = TestFixtures.user(UUID.randomUUID(), "a@test.local", Role.ROLE_DOCTOR);
         doctorB = TestFixtures.user(UUID.randomUUID(), "b@test.local", Role.ROLE_DOCTOR);

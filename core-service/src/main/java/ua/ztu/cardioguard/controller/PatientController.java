@@ -18,6 +18,7 @@ import ua.ztu.cardioguard.dto.PatientDtos.PatientResponse;
 import ua.ztu.cardioguard.dto.PatientDtos.PatientSummaryResponse;
 import ua.ztu.cardioguard.dto.PatientDtos.UpdateThresholdRequest;
 import ua.ztu.cardioguard.security.UserPrincipal;
+import ua.ztu.cardioguard.service.AlertService;
 import ua.ztu.cardioguard.service.DemoPatientResetService;
 import ua.ztu.cardioguard.service.PatientService;
 
@@ -27,13 +28,16 @@ public class PatientController {
 
     private final PatientService patientService;
     private final DemoPatientResetService demoPatientResetService;
+    private final AlertService alertService;
 
     public PatientController(
             PatientService patientService,
-            DemoPatientResetService demoPatientResetService
+            DemoPatientResetService demoPatientResetService,
+            AlertService alertService
     ) {
         this.patientService = patientService;
         this.demoPatientResetService = demoPatientResetService;
+        this.alertService = alertService;
     }
 
     @GetMapping
@@ -65,7 +69,21 @@ public class PatientController {
     ) {
         return patientService.updateThreshold(patientId, request, principal);
     }
-@DeleteMapping("/{patientId}/demo-records")
+
+    @DeleteMapping("/{patientId}")
+    public Map<String, Object> delete(
+            @PathVariable UUID patientId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        Map<String, Object> result = patientService.delete(patientId, principal);
+        Object token = result.get("telemetryToken");
+        if (token instanceof UUID telemetryToken) {
+            alertService.resetConsecutiveCritical(telemetryToken);
+        }
+        return result;
+    }
+
+    @DeleteMapping("/{patientId}/demo-records")
     public Map<String, Object> clearDemoRecords(
             @PathVariable UUID patientId,
             @AuthenticationPrincipal UserPrincipal principal

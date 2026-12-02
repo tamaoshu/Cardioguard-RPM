@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { AppShell } from "../components/AppShell";
 import { PatientStatusBadge } from "../components/PatientStatusBadge";
 import { Button } from "../components/ui/Button";
@@ -10,16 +10,18 @@ import { useAuth } from "../hooks/useAuth";
 import { useDashboardLive } from "../hooks/useDashboardLive";
 import { usePatients } from "../hooks/usePatients";
 import { useI18n } from "../i18n/I18nContext";
+import { interpolate } from "../i18n/translations";
 import { apiErrorMessage } from "../api/http";
 
 export function DoctorDashboard() {
   const { user, logout } = useAuth();
   const { t } = useI18n();
-  const { patients, loading, error, create } = usePatients();
+  const { patients, loading, error, create, remove } = usePatients();
   const live = useDashboardLive(patients);
   const [showForm, setShowForm] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [fullName, setFullName] = useState("");
   const [birthYear, setBirthYear] = useState(1985);
   const [biologicalSex, setBiologicalSex] = useState("FEMALE");
@@ -46,6 +48,21 @@ export function DoctorDashboard() {
       setFormError(apiErrorMessage(err, t("errorGeneric")));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function onDelete(patientId: string, name: string) {
+    const confirmed = window.confirm(
+      interpolate(t("deletePatientConfirm"), { name }),
+    );
+    if (!confirmed) return;
+    setDeletingId(patientId);
+    try {
+      await remove(patientId);
+    } catch (err) {
+      window.alert(apiErrorMessage(err, t("errorGeneric")));
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -146,12 +163,23 @@ export function DoctorDashboard() {
                     <span className="text-ink">{patient.alertThreshold.toFixed(2)}</span>
                   </span>
                 </div>
-                <Link
-                  to={`/patients/${patient.id}`}
-                  className="inline-flex border border-border px-3 py-2 text-sm text-ink no-underline hover:border-ink"
-                >
-                  {t("openLive")}
-                </Link>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    to={`/patients/${patient.id}`}
+                    className="inline-flex border border-border px-3 py-2 text-sm text-ink no-underline hover:border-ink"
+                  >
+                    {t("openLive")}
+                  </Link>
+                  <Button
+                    variant="ghost"
+                    className="text-muted hover:text-ink"
+                    disabled={deletingId === patient.id}
+                    onClick={() => void onDelete(patient.id, patient.fullName)}
+                  >
+                    <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+                    {deletingId === patient.id ? t("deleting") : t("deletePatient")}
+                  </Button>
+                </div>
               </li>
             );
           })}

@@ -102,6 +102,10 @@ const en = {
     "Delete all clinical alerts and SOAP reports for the demo patient? The profile itself stays.",
   clearDemoDone: "Cleared {alerts} alerts and {reports} reports.",
   clearing: "Clearing…",
+  deletePatient: "Delete",
+  deletePatientConfirm:
+    "Delete patient “{name}”? Alerts and reports will be removed too. This cannot be undone.",
+  deleting: "Deleting…",
 } as const;
 
 const uk: Record<TranslationKey, string> = {
@@ -204,6 +208,10 @@ const uk: Record<TranslationKey, string> = {
     "Видалити всі клінічні тривоги та SOAP-звіти демо-пацієнта? Профіль залишиться.",
   clearDemoDone: "Видалено тривог: {alerts}, звітів: {reports}.",
   clearing: "Очищення…",
+  deletePatient: "Видалити",
+  deletePatientConfirm:
+    "Видалити пацієнта «{name}»? Тривоги та звіти також будуть видалені. Цю дію не можна скасувати.",
+  deleting: "Видалення…",
 };
 
 export const translations = { en, uk } as const;

@@ -43,3 +43,10 @@ export async function clearDemoPatientRecords(
   );
   return data;
 }
+
+export type DeletePatientResult = ClearDemoRecordsResult;
+
+export async function deletePatient(patientId: string): Promise<DeletePatientResult> {
+  const { data } = await http.delete<DeletePatientResult>(`/api/patients/${patientId}`);
+  return data;
+}

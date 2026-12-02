@@ -2,7 +2,9 @@ package ua.ztu.cardioguard.service;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -14,6 +16,8 @@ import ua.ztu.cardioguard.dto.PatientDtos.CreatePatientRequest;
 import ua.ztu.cardioguard.dto.PatientDtos.PatientResponse;
 import ua.ztu.cardioguard.dto.PatientDtos.PatientSummaryResponse;
 import ua.ztu.cardioguard.dto.PatientDtos.UpdateThresholdRequest;
+import ua.ztu.cardioguard.repository.ClinicalAlertRepository;
+import ua.ztu.cardioguard.repository.ClinicalReportRepository;
 import ua.ztu.cardioguard.repository.PatientProfileRepository;
 import ua.ztu.cardioguard.repository.UserRepository;
 import ua.ztu.cardioguard.security.Auditable;
@@ -23,15 +27,21 @@ import ua.ztu.cardioguard.security.UserPrincipal;
 public class PatientService {
 
     private final PatientProfileRepository patientProfileRepository;
+    private final ClinicalAlertRepository clinicalAlertRepository;
+    private final ClinicalReportRepository clinicalReportRepository;
     private final UserRepository userRepository;
     private final PiiCryptoService piiCryptoService;
 
     public PatientService(
             PatientProfileRepository patientProfileRepository,
+            ClinicalAlertRepository clinicalAlertRepository,
+            ClinicalReportRepository clinicalReportRepository,
             UserRepository userRepository,
             PiiCryptoService piiCryptoService
     ) {
         this.patientProfileRepository = patientProfileRepository;
+        this.clinicalAlertRepository = clinicalAlertRepository;
+        this.clinicalReportRepository = clinicalReportRepository;
         this.userRepository = userRepository;
         this.piiCryptoService = piiCryptoService;
     }
@@ -81,6 +91,23 @@ public class PatientService {
         PatientProfile patient = loadOwned(patientId, principal);
         patient.setAlertThreshold(normalizeThreshold(request.alertThreshold()));
         return toResponse(patientProfileRepository.save(patient));
+    }
+
+    @Transactional
+    @Auditable(action = "DELETE_PATIENT", targetParam = "patientId")
+    public Map<String, Object> delete(UUID patientId, UserPrincipal principal) {
+        PatientProfile patient = loadOwned(patientId, principal);
+        UUID telemetryToken = patient.getTelemetryToken();
+        long alertsDeleted = clinicalAlertRepository.deleteByPatientId(patient.getId());
+        long reportsDeleted = clinicalReportRepository.deleteByPatientId(patient.getId());
+        patientProfileRepository.delete(patient);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("patientId", patientId);
+        result.put("telemetryToken", telemetryToken);
+        result.put("alertsDeleted", alertsDeleted);
+        result.put("reportsDeleted", reportsDeleted);
+        return result;
     }
 
     @Transactional(readOnly = true)

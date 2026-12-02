@@ -2,6 +2,7 @@ package ua.ztu.cardioguard.support;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import ua.ztu.cardioguard.config.CardioguardProperties;
@@ -48,6 +49,49 @@ public final class TestFixtures {
                 new CardioguardProperties.AiDsp("http://127.0.0.1:9", 1000),
                 new CardioguardProperties.Influx("", "unused", "unused", "unused"),
                 new CardioguardProperties.Soap(30)
+        );
+    }
+
+    public static CardioguardProperties propertiesWithInflux() {
+        return propertiesWithInflux("http://127.0.0.1:8086/");
+    }
+
+    public static CardioguardProperties propertiesWithInflux(String url) {
+        CardioguardProperties base = properties();
+        return new CardioguardProperties(
+                base.piiEncryptionKey(),
+                base.jwt(),
+                base.cors(),
+                base.alert(),
+                base.seed(),
+                base.aiDsp(),
+                new CardioguardProperties.Influx(url, "token", "org", "bucket"),
+                base.soap()
+        );
+    }
+
+    public static CardioguardProperties propertiesWithSeed(
+            boolean enabled,
+            List<CardioguardProperties.SeedPatient> extraPatients
+    ) {
+        CardioguardProperties base = properties();
+        return new CardioguardProperties(
+                base.piiEncryptionKey(),
+                base.jwt(),
+                base.cors(),
+                base.alert(),
+                new CardioguardProperties.Seed(
+                        enabled,
+                        "doctor@cardioguard.local",
+                        "Doctor123!",
+                        "Demo Doctor",
+                        "Demo Patient",
+                        DEMO_TELEMETRY_TOKEN,
+                        extraPatients
+                ),
+                base.aiDsp(),
+                base.influx(),
+                base.soap()
         );
     }
 

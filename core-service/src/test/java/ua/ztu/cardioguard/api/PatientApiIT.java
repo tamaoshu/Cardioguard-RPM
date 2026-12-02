@@ -97,6 +97,32 @@ class PatientApiIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void deletePatient_ownerSucceeds_otherDoctorForbidden() throws Exception {
+        User doctor = persistDoctor("del@test.local", "Doctor123!");
+        User other = persistDoctor("del-other@test.local", "Doctor123!");
+        PatientProfile patient = persistPatient(doctor, "To Delete", UUID.randomUUID());
+
+        mockMvc.perform(delete("/api/patients/" + patient.getId())
+                        .header("Authorization", bearer(other)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/patients/" + patient.getId())
+                        .header("Authorization", bearer(doctor)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.patientId").value(patient.getId().toString()))
+                .andExpect(jsonPath("$.alertsDeleted").value(0))
+                .andExpect(jsonPath("$.reportsDeleted").value(0));
+
+        mockMvc.perform(get("/api/patients/" + patient.getId())
+                        .header("Authorization", bearer(doctor)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/patients").header("Authorization", bearer(doctor)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id=='" + patient.getId() + "')]").isEmpty());
+    }
+
+    @Test
     void clearDemoRecords_onlyForSeededToken() throws Exception {
         User doctor = persistDoctor("demo@test.local", "Doctor123!");
         PatientProfile demo = persistPatient(doctor, "Demo", TestFixtures.DEMO_TELEMETRY_TOKEN);
