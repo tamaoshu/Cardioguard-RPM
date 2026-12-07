@@ -1,0 +1,1289 @@
+openapi: 3.0.3
+info:
+  title: CardioGuard-RPM API
+  version: 0.1.0
+  description: |
+    Єдиний HTTP/WebSocket контракт програмного комплексу CardioGuard-RPM.
+
+    ## Сервіси
+    | Сервіс | Базовий URL | Призначення |
+    |--------|-------------|-------------|
+    | **core-service** | `http://localhost:8080` | Публічний REST API лікаря, JWT, STOMP |
+    | **ai-dsp-service** | `http://localhost:8081` | Внутрішній DSP/інференс, контроль генератора, LLM SOAP |
+
+    Через nginx (`:3000`) проксуються лише `/api`, `/actuator`, `/ws` на **core-service**.
+    Ендпоінти **ai-dsp** призначені для інфраструктури / core (не для браузера в проді).
+
+    ## Автентифікація (core)
+    1. `POST /api/auth/login` → `accessToken` у тілі + HttpOnly cookie `refresh_token`.
+    2. Далі: заголовок `Authorization: Bearer <accessToken>`.
+    3. Оновлення: `POST /api/auth/refresh` (cookie `refresh_token`, credentials).
+
+    Демо-лікар: `doctor@cardioguard.local` / `Doctor123!`
+
+    ## Real-time (core STOMP)
+    Endpoint: `ws://localhost:8080/ws` (також SockJS).
+    Підписки (після CONNECT):
+    - `/topic/telemetry.{telemetryToken}` → `ProcessedMessage`
+    - `/topic/risk.{telemetryToken}` → `RiskStatusPayload`
+    - `/topic/alerts.{telemetryToken}` → `AlertResponse`
+
+    ## Real-time (ai-dsp ingest)
+    `ws://localhost:8081/ws/telemetry/{telemetryToken}` — клієнт надсилає JSON `RawIngestPacket`.
+  contact:
+    name: CardioGuard-RPM
+  license:
+    name: Proprietary (diploma project)
+
+servers:
+  - url: http://localhost:8080
+    description: core-service (публічний API)
+  - url: http://localhost:8081
+    description: ai-dsp-service (внутрішній DSP)
+
+tags:
+  - name: Auth
+    description: Автентифікація лікаря (core-service)
+  - name: Patients
+    description: Профілі пацієнтів (core-service)
+  - name: Alerts
+    description: Клінічні алерти (core-service)
+  - name: Telemetry
+    description: Керування генератором через Kafka (core-service)
+  - name: Reports
+    description: SOAP-звіти та PDF (core-service)
+  - name: Actuator
+    description: Health/info Spring Actuator (core-service)
+  - name: Core WebSocket
+    description: STOMP over WebSocket (core-service)
+  - name: DSP Health
+    description: Health/status ai-dsp-service
+  - name: DSP Control
+    description: Прямий контроль генератора (ai-dsp-service)
+  - name: DSP LLM
+    description: Генерація SOAP через Ollama/fallback (ai-dsp-service)
+  - name: DSP WebSocket
+    description: Зовнішній ingest сирого ECG (ai-dsp-service)
+
+paths:
+  # ---------------------------------------------------------------------------
+  # core-service — Auth
+  # ---------------------------------------------------------------------------
+  /api/auth/login:
+    servers:
+      - url: http://localhost:8080
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Вхід лікаря
+      description: |
+        Повертає access JWT і встановлює HttpOnly cookie `refresh_token`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: doctor@cardioguard.local
+              password: Doctor123!
+      responses:
+        '200':
+          description: Успішний логін
+          headers:
+            Set-Cookie:
+              description: HttpOnly cookie `refresh_token`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/Error'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+
+  /api/auth/refresh:
+    servers:
+      - url: http://localhost:8080
+    post:
+      tags: [Auth]
+      operationId: refresh
+      summary: Оновлення access-токена
+      description: Читає cookie `refresh_token`, видає новий access і ротує refresh cookie.
+      security: []
+      parameters:
+        - name: refresh_token
+          in: cookie
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Новий access-токен
+          headers:
+            Set-Cookie:
+              description: Оновлений HttpOnly cookie `refresh_token`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/Error'
+
+  /api/auth/logout:
+    servers:
+      - url: http://localhost:8080
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Вихід
+      description: Очищає cookie `refresh_token` (max-age=0).
+      responses:
+        '200':
+          description: Cookie очищено (тіло порожнє)
+
+  # ---------------------------------------------------------------------------
+  # core-service — Patients
+  # ---------------------------------------------------------------------------
+  /api/patients:
+    servers:
+      - url: http://localhost:8080
+    get:
+      tags: [Patients]
+      operationId: listPatients
+      summary: Список пацієнтів лікаря
+      responses:
+        '200':
+          description: Масив коротких карток пацієнтів
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PatientSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Patients]
+      operationId: createPatient
+      summary: Створити пацієнта
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePatientRequest'
+      responses:
+        '200':
+          description: Створений профіль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientDetail'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/patients/{patientId}:
+    servers:
+      - url: http://localhost:8080
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+    get:
+      tags: [Patients]
+      operationId: getPatient
+      summary: Деталі пацієнта
+      responses:
+        '200':
+          description: Повний профіль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags: [Patients]
+      operationId: deletePatient
+      summary: Видалити пацієнта
+      description: Каскадно видаляє алерти та звіти пацієнта.
+      responses:
+        '200':
+          description: Підсумок видалення
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientMutationResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  /api/patients/{patientId}/threshold:
+    servers:
+      - url: http://localhost:8080
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+    patch:
+      tags: [Patients]
+      operationId: updatePatientThreshold
+      summary: Оновити поріг алерту аритмії
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateThresholdRequest'
+      responses:
+        '200':
+          description: Оновлений профіль
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientDetail'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  /api/patients/{patientId}/demo-records:
+    servers:
+      - url: http://localhost:8080
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+    delete:
+      tags: [Patients]
+      operationId: clearDemoPatientRecords
+      summary: Очистити алерти/звіти демо-пацієнта
+      description: |
+        Дозволено лише для seed-пацієнта з telemetry token
+        `9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d`.
+      responses:
+        '200':
+          description: Підсумок очищення
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientMutationResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  # ---------------------------------------------------------------------------
+  # core-service — Alerts
+  # ---------------------------------------------------------------------------
+  /api/patients/{patientId}/alerts:
+    servers:
+      - url: http://localhost:8080
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+    get:
+      tags: [Alerts]
+      operationId: listAlerts
+      summary: Список алертів пацієнта
+      responses:
+        '200':
+          description: Алерти (новіші зверху в сервісній логіці)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AlertResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  /api/patients/{patientId}/alerts/{alertId}/ack:
+    servers:
+      - url: http://localhost:8080
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+      - $ref: '#/components/parameters/AlertId'
+    post:
+      tags: [Alerts]
+      operationId: acknowledgeAlert
+      summary: Підтвердити (ack) алерт
+      responses:
+        '200':
+          description: Оновлений алерт
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  # ---------------------------------------------------------------------------
+  # core-service — Telemetry control
+  # ---------------------------------------------------------------------------
+  /api/telemetry/{patientId}/control:
+    servers:
+      - url: http://localhost:8080
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+    post:
+      tags: [Telemetry]
+      operationId: controlGenerator
+      summary: Керування генератором (канонічний шлях)
+      description: |
+        Публікує control-подію в Kafka для сесії `telemetryToken` пацієнта.
+        Прямий HTTP до ai-dsp (`POST /control/{token}`) — внутрішній/dev шлях.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ControlRequest'
+            examples:
+              updateAfib:
+                summary: Оновити параметри AFib
+                value:
+                  command: UPDATE_GENERATOR
+                  mode: synthetic
+                  params:
+                    bpm: 125
+                    rhythm_type: AFIB
+                    noise_level: 0.08
+                    baseline_drift: true
+              startDataset:
+                summary: Старт replay з dataset
+                value:
+                  command: START_GENERATOR
+                  mode: dataset
+                  params:
+                    profile: arrhythmia
+              stop:
+                summary: Зупинити генератор
+                value:
+                  command: STOP_GENERATOR
+      responses:
+        '200':
+          description: Команда прийнята до публікації
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControlAcceptedResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  # ---------------------------------------------------------------------------
+  # core-service — Reports
+  # ---------------------------------------------------------------------------
+  /api/patients/{patientId}/reports/soap:
+    servers:
+      - url: http://localhost:8080
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+    post:
+      tags: [Reports]
+      operationId: generateSoapReport
+      summary: Згенерувати SOAP-висновок
+      description: |
+        Агрегує метрики сесії (Influx) → `POST ai-dsp /llm/soap` → зберігає
+        `clinical_reports`. Тіло опційне.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SoapGenerateRequest'
+            example:
+              sessionMinutes: 30
+      responses:
+        '200':
+          description: Збережений звіт
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '502':
+          $ref: '#/components/responses/Error'
+
+  /api/patients/{patientId}/reports:
+    servers:
+      - url: http://localhost:8080
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+    get:
+      tags: [Reports]
+      operationId: listReports
+      summary: Список SOAP-звітів пацієнта
+      responses:
+        '200':
+          description: Короткі картки звітів
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReportSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  /api/patients/{patientId}/reports/{reportId}:
+    servers:
+      - url: http://localhost:8080
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+      - $ref: '#/components/parameters/ReportId'
+    get:
+      tags: [Reports]
+      operationId: getReport
+      summary: Деталі SOAP-звіту
+      responses:
+        '200':
+          description: Повний звіт
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  /api/reports/{reportId}/pdf:
+    servers:
+      - url: http://localhost:8080
+    parameters:
+      - $ref: '#/components/parameters/ReportId'
+    get:
+      tags: [Reports]
+      operationId: exportReportPdf
+      summary: Експорт звіту в PDF
+      responses:
+        '200':
+          description: PDF-файл
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              example: attachment; filename="cardioguard-report-<uuid>.pdf"
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  # ---------------------------------------------------------------------------
+  # core-service — Actuator
+  # ---------------------------------------------------------------------------
+  /actuator/health:
+    servers:
+      - url: http://localhost:8080
+    get:
+      tags: [Actuator]
+      operationId: coreHealth
+      summary: Health core-service
+      security: []
+      responses:
+        '200':
+          description: Статус здоров'я
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                example:
+                  status: UP
+
+  /actuator/info:
+    servers:
+      - url: http://localhost:8080
+    get:
+      tags: [Actuator]
+      operationId: coreInfo
+      summary: Info core-service
+      security: []
+      responses:
+        '200':
+          description: Інформація про застосунок
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  # ---------------------------------------------------------------------------
+  # core-service — STOMP WebSocket (документаційний контракт)
+  # ---------------------------------------------------------------------------
+  /ws:
+    servers:
+      - url: http://localhost:8080
+    get:
+      tags: [Core WebSocket]
+      operationId: coreStompEndpoint
+      summary: STOMP WebSocket endpoint
+      description: |
+        Не REST. Підключення: STOMP over WebSocket (або SockJS на тому ж шляху).
+
+        **Топіки підписки** (замість `{token}` — `telemetryToken` пацієнта):
+        | Destination | Payload schema |
+        |-------------|----------------|
+        | `/topic/telemetry.{token}` | `ProcessedMessage` |
+        | `/topic/risk.{token}` | `RiskStatusPayload` |
+        | `/topic/alerts.{token}` | `AlertResponse` |
+
+        У SecurityConfig `/ws/**` дозволено без JWT (доступ контролюється знанням token).
+      security: []
+      responses:
+        '101':
+          description: Switching Protocols (WebSocket upgrade)
+
+  # ---------------------------------------------------------------------------
+  # ai-dsp-service
+  # ---------------------------------------------------------------------------
+  /health:
+    servers:
+      - url: http://localhost:8081
+    get:
+      tags: [DSP Health]
+      operationId: dspHealth
+      summary: Health ai-dsp-service
+      security: []
+      responses:
+        '200':
+          description: Агрегований стан сервісу та сесій
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DspHealthResponse'
+
+  /status:
+    servers:
+      - url: http://localhost:8081
+    get:
+      tags: [DSP Health]
+      operationId: dspStatus
+      summary: Активні DSP-сесії
+      security: []
+      responses:
+        '200':
+          description: Лічильники та список сесій
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DspStatusResponse'
+
+  /control/{telemetryToken}:
+    servers:
+      - url: http://localhost:8081
+    parameters:
+      - $ref: '#/components/parameters/TelemetryToken'
+    post:
+      tags: [DSP Control]
+      operationId: dspPostControl
+      summary: Прямий контроль генератора
+      description: |
+        Внутрішній/dev шлях. У проді канонічно `POST /api/telemetry/{patientId}/control`
+        на core → Kafka → ai-dsp.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DspControlRequestBody'
+      responses:
+        '200':
+          description: Команда застосована (і за можливості опублікована в Kafka)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DspControlResponse'
+        '503':
+          description: Перевищено ліміт сесій
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpError'
+
+  /llm/soap:
+    servers:
+      - url: http://localhost:8081
+    post:
+      tags: [DSP LLM]
+      operationId: dspGenerateSoap
+      summary: Згенерувати SOAP-текст з метрик
+      description: |
+        Викликається з core (`AiDspSoapClient`). PII-ключі
+        (`full_name`, `patient_name`, `email`, `medical_history`, `pii`)
+        відкидаються перед генерацією.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SoapRequestBody'
+      responses:
+        '200':
+          description: SOAP-текст
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SoapResponseBody'
+
+  /ws/telemetry/{telemetryToken}:
+    servers:
+      - url: http://localhost:8081
+    parameters:
+      - $ref: '#/components/parameters/TelemetryToken'
+    get:
+      tags: [DSP WebSocket]
+      operationId: dspWsIngest
+      summary: WebSocket ingest сирого ECG
+      description: |
+        Не REST. Після upgrade клієнт надсилає текстові JSON-фрейми
+        схеми `RawIngestPacket`. Закриття: `1013` (capacity), `1003` (invalid),
+        `1001` (перемикання на internal generator).
+      security: []
+      responses:
+        '101':
+          description: Switching Protocols (WebSocket upgrade)
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access JWT з `POST /api/auth/login` або `/refresh`.
+
+  parameters:
+    PatientId:
+      name: patientId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    AlertId:
+      name: alertId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ReportId:
+      name: reportId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TelemetryToken:
+      name: telemetryToken
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Публічний токен телеметрії пацієнта (не primary key)
+
+  responses:
+    Unauthorized:
+      description: Не автентифіковано
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HttpError'
+    Error:
+      description: Помилка бізнес-логіки / доступу
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HttpError'
+    ValidationError:
+      description: Помилка валідації тіла запиту
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationError'
+
+  schemas:
+    # ----- Auth -----
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+
+    LoginResponse:
+      type: object
+      required: [accessToken, expiresInSeconds, tokenType, role, email, fullName]
+      properties:
+        accessToken:
+          type: string
+        expiresInSeconds:
+          type: integer
+          format: int64
+          example: 900
+        tokenType:
+          type: string
+          example: Bearer
+        role:
+          type: string
+          example: DOCTOR
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+
+    # ----- Patients -----
+    CreatePatientRequest:
+      type: object
+      required: [fullName, birthYear, biologicalSex]
+      properties:
+        fullName:
+          type: string
+        medicalHistory:
+          type: string
+          nullable: true
+        birthYear:
+          type: integer
+          minimum: 1900
+          maximum: 2100
+        biologicalSex:
+          type: string
+          description: Напр. `M`, `F`, або вільний рядок згідно UI
+        alertThreshold:
+          type: number
+          format: double
+          nullable: true
+          description: Поріг P(ARRHYTHMIA); якщо null — значення за замовчуванням
+
+    UpdateThresholdRequest:
+      type: object
+      required: [alertThreshold]
+      properties:
+        alertThreshold:
+          type: number
+          format: double
+
+    PatientSummary:
+      type: object
+      required: [id, telemetryToken, fullName, alertThreshold, birthYear, biologicalSex]
+      properties:
+        id:
+          type: string
+          format: uuid
+        telemetryToken:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        alertThreshold:
+          type: number
+          format: double
+        birthYear:
+          type: integer
+        biologicalSex:
+          type: string
+
+    PatientDetail:
+      allOf:
+        - $ref: '#/components/schemas/PatientSummary'
+        - type: object
+          required: [medicalHistory, assignedDoctorId]
+          properties:
+            medicalHistory:
+              type: string
+              nullable: true
+            assignedDoctorId:
+              type: string
+              format: uuid
+
+    PatientMutationResult:
+      type: object
+      required: [patientId, telemetryToken, alertsDeleted, reportsDeleted]
+      properties:
+        patientId:
+          type: string
+          format: uuid
+        telemetryToken:
+          type: string
+          format: uuid
+        alertsDeleted:
+          type: integer
+          format: int64
+        reportsDeleted:
+          type: integer
+          format: int64
+
+    # ----- Alerts -----
+    AlertResponse:
+      type: object
+      required:
+        - id
+        - patientId
+        - detectedClass
+        - confidence
+        - hrBpm
+        - sdnnMs
+        - rmssdMs
+        - sqiScore
+        - acknowledged
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        patientId:
+          type: string
+          format: uuid
+        detectedClass:
+          type: string
+          example: ARRHYTHMIA
+        confidence:
+          type: number
+          format: double
+        hrBpm:
+          type: number
+          format: double
+        sdnnMs:
+          type: number
+          format: double
+        rmssdMs:
+          type: number
+          format: double
+        sqiScore:
+          type: number
+          format: double
+        acknowledged:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    # ----- Telemetry / control -----
+    ControlCommand:
+      type: string
+      enum:
+        - UPDATE_GENERATOR
+        - START_GENERATOR
+        - STOP_GENERATOR
+        - SWITCH_MODE
+
+    SourceMode:
+      type: string
+      enum: [synthetic, dataset]
+
+    RhythmType:
+      type: string
+      enum: [NORMAL, AFIB, TACHYCARDIA, BRADYCARDIA]
+
+    GeneratorParams:
+      type: object
+      properties:
+        bpm:
+          type: number
+          minimum: 40
+          maximum: 180
+          nullable: true
+        rhythm_type:
+          allOf:
+            - $ref: '#/components/schemas/RhythmType'
+          nullable: true
+        noise_level:
+          type: number
+          minimum: 0
+          maximum: 0.5
+          nullable: true
+        baseline_drift:
+          type: boolean
+          nullable: true
+        profile:
+          type: string
+          nullable: true
+          description: Профіль dataset replay — `normal` | `arrhythmia` | `noise`
+
+    ControlRequest:
+      type: object
+      required: [command]
+      properties:
+        command:
+          $ref: '#/components/schemas/ControlCommand'
+        mode:
+          allOf:
+            - $ref: '#/components/schemas/SourceMode'
+          nullable: true
+        params:
+          $ref: '#/components/schemas/GeneratorParams'
+
+    ControlAcceptedResponse:
+      type: object
+      required: [accepted, patientId, telemetryToken, command]
+      properties:
+        accepted:
+          type: boolean
+          example: true
+        patientId:
+          type: string
+          format: uuid
+        telemetryToken:
+          type: string
+          format: uuid
+        command:
+          type: string
+        mode:
+          type: string
+          nullable: true
+
+    # ----- Reports -----
+    SoapGenerateRequest:
+      type: object
+      properties:
+        sessionMinutes:
+          type: integer
+          nullable: true
+          description: Вікно агрегації метрик; null → значення з конфігу
+
+    ReportSummary:
+      type: object
+      required: [id, patientId, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        patientId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+
+    ReportResponse:
+      type: object
+      required:
+        - id
+        - patientId
+        - doctorId
+        - soapSummaryText
+        - sessionMetrics
+        - llmSource
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        patientId:
+          type: string
+          format: uuid
+        doctorId:
+          type: string
+          format: uuid
+        soapSummaryText:
+          type: string
+        sessionMetrics:
+          type: object
+          additionalProperties: true
+        llmSource:
+          type: string
+          description: Напр. `ollama` або `fallback`
+        createdAt:
+          type: string
+          format: date-time
+
+    # ----- Stream payloads (STOMP) -----
+    PredictedClass:
+      type: string
+      enum: [NORMAL, ARRHYTHMIA, NOISE]
+
+    WaveformChunk:
+      type: object
+      properties:
+        raw:
+          type: array
+          items:
+            type: number
+        filtered:
+          type: array
+          items:
+            type: number
+
+    AnalysisBlock:
+      type: object
+      properties:
+        window_ready:
+          type: boolean
+        hr_bpm:
+          type: number
+        sdnn_ms:
+          type: number
+        rmssd_ms:
+          type: number
+        sqi:
+          type: number
+        predicted_class:
+          oneOf:
+            - $ref: '#/components/schemas/PredictedClass'
+            - type: string
+              enum: [UNRELIABLE_NOISE]
+        probabilities:
+          type: object
+          additionalProperties:
+            type: number
+          example:
+            NORMAL: 0.1
+            ARRHYTHMIA: 0.8
+            NOISE: 0.1
+        ground_truth_class:
+          allOf:
+            - $ref: '#/components/schemas/PredictedClass'
+          nullable: true
+        is_match:
+          type: boolean
+          nullable: true
+        inference_latency_ms:
+          type: number
+        alert_blocked:
+          type: boolean
+        attention_weights:
+          type: array
+          items:
+            type: number
+          nullable: true
+
+    ProcessedMessage:
+      type: object
+      description: Payload `/topic/telemetry.{token}`
+      required: [telemetry_token, timestamp_ms, waveform_chunk, analysis]
+      properties:
+        telemetry_token:
+          type: string
+          format: uuid
+        timestamp_ms:
+          type: integer
+          format: int64
+        waveform_chunk:
+          $ref: '#/components/schemas/WaveformChunk'
+        analysis:
+          $ref: '#/components/schemas/AnalysisBlock'
+        signal_source:
+          type: string
+          enum: [synthetic, dataset, edge]
+
+    RiskStatusPayload:
+      type: object
+      description: Payload `/topic/risk.{token}`
+      properties:
+        telemetry_token:
+          type: string
+          format: uuid
+        risk_status:
+          type: string
+        p_arrhythmia:
+          type: number
+        threshold:
+          type: number
+        sqi:
+          type: number
+        window_ready:
+          type: boolean
+
+    # ----- Errors -----
+    HttpError:
+      type: object
+      properties:
+        status:
+          type: integer
+        error:
+          type: string
+      additionalProperties: true
+
+    ValidationError:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 400
+        error:
+          type: string
+          example: Validation failed
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+
+    # ----- ai-dsp -----
+    DspControlRequestBody:
+      type: object
+      properties:
+        command:
+          $ref: '#/components/schemas/ControlCommand'
+          default: UPDATE_GENERATOR
+        mode:
+          allOf:
+            - $ref: '#/components/schemas/SourceMode'
+          nullable: true
+        params:
+          $ref: '#/components/schemas/GeneratorParams'
+
+    DspControlResponse:
+      type: object
+      properties:
+        accepted:
+          type: boolean
+        published_to_kafka:
+          type: boolean
+        control:
+          type: object
+          additionalProperties: true
+        generator:
+          type: object
+          nullable: true
+          additionalProperties: true
+        note:
+          type: string
+          nullable: true
+
+    DspHealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: ok
+        service:
+          type: string
+          example: ai-dsp-service
+        model:
+          type: string
+        default_telemetry_token:
+          type: string
+          format: uuid
+        active_count:
+          type: integer
+        max_sessions:
+          type: integer
+        packets_published:
+          type: integer
+        sessions:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        kafka_enabled:
+          type: boolean
+        influx_enabled:
+          type: boolean
+        influx_points_written:
+          type: integer
+        backpressure_dropped_frames_total:
+          type: integer
+      additionalProperties: true
+
+    DspStatusResponse:
+      type: object
+      properties:
+        active_count:
+          type: integer
+        max_sessions:
+          type: integer
+        sessions:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    SoapRequestBody:
+      type: object
+      properties:
+        session_metrics:
+          type: object
+          additionalProperties: true
+          description: Деідентифіковані агрегати сесії
+
+    SoapResponseBody:
+      type: object
+      required: [soap_summary_text, source]
+      properties:
+        soap_summary_text:
+          type: string
+        source:
+          type: string
+          enum: [ollama, fallback]
+
+    RawIngestPacket:
+      type: object
+      description: JSON-текст у WebSocket `/ws/telemetry/{telemetryToken}`
+      required: [timestamp, samples]
+      properties:
+        record_id:
+          type: integer
+          default: 0
+        timestamp:
+          type: number
+          description: Unix time у секундах
+        sampling_rate:
+          type: integer
+          minimum: 1
+          default: 100
+        samples:
+          type: array
+          minItems: 1
+          items:
+            type: number
+        ground_truth_label:
+          type: string
+          nullable: true
+
+security:
+  - bearerAuth: []

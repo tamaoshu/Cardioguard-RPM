@@ -171,8 +171,8 @@ export function DoctorDashboard() {
                     {t("openLive")}
                   </Link>
                   <Button
-                    variant="ghost"
-                    className="text-muted hover:text-ink"
+                    variant="outline"
+                    className="border-border text-ink hover:border-ink"
                     disabled={deletingId === patient.id}
                     onClick={() => void onDelete(patient.id, patient.fullName)}
                   >

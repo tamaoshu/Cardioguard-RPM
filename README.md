@@ -12,6 +12,7 @@
 | `frontend-client/` | Клієнтський SPA (React / TypeScript / Vite) |
 | `infra/` | SQL-ініціалізація PostgreSQL, скрипти топіків Redpanda |
 | `docs/` | Додаткові матеріали до пояснювальної записки |
+| `docs/api/openapi.yaml` | Єдиний OpenAPI 3.0 контракт (core + ai-dsp) |
 | `tests/` | Автоматизовані тести спільного коду |
 
 Класифікатор: CNN → BiLSTM → Temporal Attention → Softmax (3 класи:
@@ -44,6 +45,11 @@ Health:
 Перший запуск Ollama може зайняти час (`ollama-init` тягне `qwen2.5:14b`, ~9 GB).
 На CPU перший SOAP може тривати кілька хвилин. Якщо модель недоступна,
 SOAP генерується детермінованим шаблоном з тих самих метрик.
+
+### API-контракт
+
+Повна специфікація REST/WebSocket (обидва сервіси) — [`docs/api/openapi.yaml`](docs/api/openapi.yaml).
+Перегляд: [Swagger Editor](https://editor.swagger.io/) (File → Import file) або будь-який OpenAPI UI.
 
 ### Автентифікація та API core-service
 
