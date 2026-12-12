@@ -180,3 +180,60 @@
   повністю збережений OOF.
 - Відкрите методичне обмеження: FINAL_CONFIG не виконує OOF recall floor;
   див. `results_new/QUESTIONS.md` Q5.
+
+## Сесія 3 / Етап 3 — SQI (P0)
+
+Статус: **ЗРОБЛЕНО**
+
+### Що робить код
+
+- «Формула 2.2» у репозиторії як рядок відсутня. Реалізація:
+  `ai-dsp-service/app/dsp_pipeline.compute_sqi` — частка Welch-потужності
+  0,5–8 Гц, нуль якщо `max|x|≥5`.
+- Виклик **після** Баттерворта 0,5–8 Гц у `ECGRingBuffer.get_window_result`,
+  тому на смугообмеженому сигналі SQI ≈ 1 (SOAP mean 0,98 узгоджується).
+- Поріг `0.45` збігається з `cardioguard.alert.sqi-min`; `K` —
+  `consecutive-windows` у Java `AlertService`.
+
+### Ключові числа (FINAL_CONFIG, seed 42)
+
+Джерела: `results_new/sqi/summary.csv`, `alerts.csv`, `alignment.json`,
+`windows_test.parquet`, `decision.json`.
+
+- Вирівнювання сирих зрізів із `X`: median corr ≈ 1.0; test reconstructed
+  22 942 / 29 078 (решта — суміші).
+- Noise→Arrhythmia на split_v2 + τ 0.10/0.70: **382**, не 1088.
+- З 382 вікон поточний SQI `< 0.45`: **1** (0,26%). Твердження про
+  «відсікання 1088» — хибне; треба прибрати з тексту.
+- ROC-AUC Noise vs rest (test): (a) 0.931; (b) raw 0.307; QRS 0.847;
+  kSQI 0.899.
+- Хибні Noise-тривоги test, K=2, θ=0.70: none/a = 63; raw = 62; QRS = 14;
+  kSQI = 59. Повний бар'єр (a) = none.
+
+### Ухвалені рішення
+
+- OOF-критерій (AUC≥0.80 і менше false alerts за K=2, ніж none і ніж (a))
+  виконав лише **kSQI**. Обрано опцію `pre_filter_ksqi`
+  (`decision.json`).
+- Типовий код лишається `post_filter`. Новий режим: `SQI_MODE=pre_filter_ksqi`,
+  поріг Юдена OOF `KSQI_THRESHOLD=1.9936138513636577`, mapped 0/1 для Java
+  `sqi-min=0.45`. Формула: `results_new/sqi/formula.md`.
+- **Сесія 4: використовувати `pre_filter_ksqi`** (через env), не legacy
+  post-filter як аналітичний бар'єр шуму.
+- QRS сильніше ріже тривоги, але OOF AUC 0.758 < 0.80 — не обрано.
+- Практичний виграш kSQI малий; це чесне виконання правила, не велике
+  клінічне покращення.
+- ADC vs production scale: `QUESTIONS.md` Q6.
+
+### Артефакти й тести
+
+- Скрипти: `analyze_sqi.py`, `sqi_analysis.py`; тести:
+  `tests/test_sqi_analysis.py` + DSP mode tests.
+- Root pytest: **67 passed**; ai-dsp: **46 passed**, coverage 85.90%;
+  `results_new/sqi/pytest.txt`.
+
+### Що лишилось
+
+- Сесія 4: стрімінговий ризик-автомат / θ_pat з `FINAL_CONFIG` і
+  `SQI_MODE=pre_filter_ksqi`.
+- У тексті записки прибрати твердження про відсікання 1088 через SQI<0.45.

@@ -29,6 +29,14 @@
 - Фінальний checkpoint SHA-256:
   `3dde0e3fa9054c970ae03a07c4dad4228c70b98a0319d474d1575a0dbfd89a01`.
 
+## Артефакти Сесії 3 (SQI)
+
+- Команда: `python analyze_sqi.py --out-dir results_new/sqi`
+- FINAL_CONFIG preds:
+  `results_new/ablation/runs/no_attention/seed_42/{oof,test}_predictions.parquet`
+- Рішення: `results_new/sqi/decision.json` → Session 4 `SQI_MODE=pre_filter_ksqi`
+- kSQI Youden (OOF only): `1.9936138513636577`
+
 ## Платформа
 
 - ОС: Microsoft Windows 11 Pro, 10.0.26200, 64-bit
