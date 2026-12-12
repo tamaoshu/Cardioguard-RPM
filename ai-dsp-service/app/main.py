@@ -72,6 +72,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.exception("InfluxDB unavailable; continuing without TSDB")
             influx = None
 
+    sqi_mode = settings.sqi_mode
+    if sqi_mode not in {"post_filter", "pre_filter_ksqi"}:
+        logger.warning("Unknown SQI_MODE=%r; falling back to post_filter", sqi_mode)
+        sqi_mode = "post_filter"
     sessions = SessionManager(
         engine=engine,
         engine_lock=engine_lock,
@@ -81,6 +85,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         chunk_size=settings.chunk_size,
         chunk_interval_ms=settings.chunk_interval_ms,
         max_sessions=settings.max_sessions,
+        sqi_mode=sqi_mode,  # type: ignore[arg-type]
+        ksqi_threshold=settings.ksqi_threshold,
     )
     await sessions.start_control_loop()
 

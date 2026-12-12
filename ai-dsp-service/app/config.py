@@ -54,6 +54,12 @@ class Settings(BaseSettings):
     ollama_model: str = Field(default="qwen2.5:14b", alias="OLLAMA_MODEL")
     llm_timeout_s: float = Field(default=300.0, alias="LLM_TIMEOUT_S")
     llm_enabled: bool = Field(default=True, alias="LLM_ENABLED")
+    # Legacy post-filter band-power SQI by default; optional pre_filter_ksqi from Session 3.
+    sqi_mode: str = Field(default="post_filter", alias="SQI_MODE")
+    ksqi_threshold: float = Field(
+        default=1.9936138513636577,
+        alias="KSQI_THRESHOLD",
+    )
 
 def get_settings() -> Settings:
     

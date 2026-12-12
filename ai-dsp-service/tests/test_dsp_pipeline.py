@@ -100,6 +100,32 @@ def test_sqi_low_on_white_noise() -> None:
     sqi = compute_sqi(noise)
     assert sqi < SQI_THRESHOLD or sqi < 0.6
 
+
+def test_post_filter_sqi_near_one_after_bandpass() -> None:
+    from app.dsp_pipeline import bandpass_filter, resolve_sqi
+
+    rng = np.random.default_rng(0)
+    noise = rng.normal(0.0, 1.0, size=WINDOW_SAMPLES)
+    filtered = bandpass_filter(noise)
+    sqi = resolve_sqi(raw_window=noise, filtered_window=filtered, mode="post_filter")
+    assert sqi > 0.9
+
+
+def test_pre_filter_ksqi_maps_below_threshold_to_unreliable_score() -> None:
+    from app.dsp_pipeline import map_ksqi_to_quality_score, resolve_sqi
+
+    rng = np.random.default_rng(2)
+    noise = rng.normal(0.0, 1.0, size=WINDOW_SAMPLES)
+    # White noise kurtosis ≈ 0 < OOF Youden threshold → quality score 0.
+    score = resolve_sqi(
+        raw_window=noise,
+        filtered_window=noise,
+        mode="pre_filter_ksqi",
+        ksqi_threshold=1.99,
+    )
+    assert score == 0.0
+    assert map_ksqi_to_quality_score(5.0, threshold=1.99) == 1.0
+
 def test_hrv_on_synthetic_normal() -> None:
     engine = SyntheticSignalEngine(params=SyntheticParams(bpm=75, rhythm_type="normal", noise_level=0.0))
     samples = engine.generate_batch(1000).samples

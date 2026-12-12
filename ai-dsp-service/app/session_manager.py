@@ -7,7 +7,12 @@ from uuid import UUID
 
 import numpy as np
 
-from app.dsp_pipeline import ECGRingBuffer
+from app.dsp_pipeline import (
+    ECGRingBuffer,
+    KSQI_THRESHOLD_OOF,
+    SQI_MODE_POST_FILTER,
+    SqiMode,
+)
 from app.generator import PROFILE_RECORDS, SessionGenerator
 from app.inference_engine import CardioInferenceEngine
 from app.influx_writer import InfluxWriter
@@ -32,6 +37,8 @@ class SessionManager:
         chunk_size: int,
         chunk_interval_ms: int,
         max_sessions: int = 16,
+        sqi_mode: SqiMode = SQI_MODE_POST_FILTER,
+        ksqi_threshold: float = KSQI_THRESHOLD_OOF,
     ) -> None:
         self.engine = engine
         self.engine_lock = engine_lock
@@ -41,6 +48,8 @@ class SessionManager:
         self.chunk_size = chunk_size
         self.chunk_interval_ms = chunk_interval_ms
         self.max_sessions = max(1, int(max_sessions))
+        self.sqi_mode: SqiMode = sqi_mode
+        self.ksqi_threshold = float(ksqi_threshold)
         self._sessions: dict[UUID, TelemetryPipeline] = {}
         self._lock = asyncio.Lock()
         self._control_task: asyncio.Task[None] | None = None
@@ -86,7 +95,10 @@ class SessionManager:
         return TelemetryPipeline(
             telemetry_token=token,
             generator=generator,
-            buffer=ECGRingBuffer(),
+            buffer=ECGRingBuffer(
+                sqi_mode=self.sqi_mode,
+                ksqi_threshold=self.ksqi_threshold,
+            ),
             engine=self.engine,
             kafka=self.kafka,
             influx=self.influx,
