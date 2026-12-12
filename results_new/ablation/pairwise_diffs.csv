@@ -1,0 +1,85 @@
+config_a,config_b,metric,delta_a_minus_b_mean_over_seeds,patient_bootstrap_ci_low,patient_bootstrap_ci_high,significant_95pct,interpretation
+baseline,+EMA,macro_f1,-0.007826760179661729,-0.019774311218566022,0.0028419074125911378,False,difference within variability
+baseline,+EMA,recall_normal,-0.0004996712689020466,-0.017573332316067718,0.016298687214313348,False,difference within variability
+baseline,+EMA,recall_arrhythmia,-0.020300751879699264,-0.041641292046610906,-0.0005283976556205055,True,significant
+baseline,+EMA,recall_noise,-0.005656350053361803,-0.011999357877708275,-0.001882649612265189,True,significant
+baseline,+EMA+thresholds_0.50_0.50,macro_f1,-0.01375456817205627,-0.03280016059262365,0.0009287523311401006,False,difference within variability
+baseline,+EMA+thresholds_0.50_0.50,recall_normal,-0.022958579881656817,-0.05096468116614153,-0.0004900277167983447,True,significant
+baseline,+EMA+thresholds_0.50_0.50,recall_arrhythmia,0.0023041474654377893,-0.010981907047565182,0.018047016448147206,False,difference within variability
+baseline,+EMA+thresholds_0.50_0.50,recall_noise,-0.0017787264318747775,-0.008072211451141953,0.0033168860318578378,False,difference within variability
+baseline,without_attention,macro_f1,-0.01691596199591707,-0.03448533133892837,-0.004351240516963671,True,significant
+baseline,without_attention,recall_normal,-0.01595003287310981,-0.037676791136990885,0.004749279024740044,False,difference within variability
+baseline,without_attention,recall_arrhythmia,-0.01658986175115209,-0.035854642237678924,0.0015234487686657846,False,difference within variability
+baseline,without_attention,recall_noise,-0.0071504802561366265,-0.014822933725009748,-0.002240883222472387,True,significant
+baseline,without_augmentation,macro_f1,-0.013830648815229597,-0.025146195139206996,-0.0028643054109845083,True,significant
+baseline,without_augmentation,recall_normal,-0.01823800131492439,-0.04124379615746133,0.0028980089717395513,False,difference within variability
+baseline,without_augmentation,recall_arrhythmia,-0.00878001455251034,-0.023504054205172757,0.005866995764629344,False,difference within variability
+baseline,without_augmentation,recall_noise,-0.005905371753824262,-0.013338289454162133,-0.00044598794598794527,True,significant
+baseline,reference_old_final,macro_f1,-0.01375456817205627,-0.03280016059262365,0.0009287523311401006,False,difference within variability
+baseline,reference_old_final,recall_normal,-0.022958579881656817,-0.05096468116614153,-0.0004900277167983447,True,significant
+baseline,reference_old_final,recall_arrhythmia,0.0023041474654377893,-0.010981907047565182,0.018047016448147206,False,difference within variability
+baseline,reference_old_final,recall_noise,-0.0017787264318747775,-0.008072211451141953,0.0033168860318578378,False,difference within variability
+baseline,final,macro_f1,-0.006892908783934004,-0.038672448125320974,0.025372106938638037,False,difference within variability
+baseline,final,recall_normal,0.062458908612754736,0.022842289787571142,0.10952726970044609,True,significant
+baseline,final,recall_arrhythmia,-0.10882852292020377,-0.18070819446014064,-0.05082042423256585,True,significant
+baseline,final,recall_noise,0.010352187833511195,0.003996571505206606,0.017692162666616225,True,significant
++EMA,+EMA+thresholds_0.50_0.50,macro_f1,-0.00592780799239454,-0.016958444028008,0.0030556974949006842,False,difference within variability
++EMA,+EMA+thresholds_0.50_0.50,recall_normal,-0.02245890861275477,-0.04557913665811433,-0.00785039572511465,True,significant
++EMA,+EMA+thresholds_0.50_0.50,recall_arrhythmia,0.022604899345137052,0.008297614872427939,0.043335399135774284,True,significant
++EMA,+EMA+thresholds_0.50_0.50,recall_noise,0.0038776236214870252,0.0012940128586778927,0.007379175978223828,True,significant
++EMA,without_attention,macro_f1,-0.009089201816255343,-0.018845078091468154,-0.0025179523529981016,True,significant
++EMA,without_attention,recall_normal,-0.015450361604207763,-0.03145568166493889,-0.0031887148484101573,True,significant
++EMA,without_attention,recall_arrhythmia,0.003710890128547173,-0.0007334962030861147,0.008839449744174404,False,difference within variability
++EMA,without_attention,recall_noise,-0.0014941302027748238,-0.003767257656399084,0.0005232033147774706,False,difference within variability
++EMA,without_augmentation,macro_f1,-0.006003888635567866,-0.012443543929038023,0.0008976053302101368,False,difference within variability
++EMA,without_augmentation,recall_normal,-0.017738330046022342,-0.03174405526050649,-0.0060406808278712,True,significant
++EMA,without_augmentation,recall_arrhythmia,0.011520737327188923,-0.0025784342821248193,0.03369682139221674,False,difference within variability
++EMA,without_augmentation,recall_noise,-0.0002490217004624595,-0.0031123207714756572,0.002985154025612329,False,difference within variability
++EMA,reference_old_final,macro_f1,-0.00592780799239454,-0.016958444028008,0.0030556974949006842,False,difference within variability
++EMA,reference_old_final,recall_normal,-0.02245890861275477,-0.04557913665811433,-0.00785039572511465,True,significant
++EMA,reference_old_final,recall_arrhythmia,0.022604899345137052,0.008297614872427939,0.043335399135774284,True,significant
++EMA,reference_old_final,recall_noise,0.0038776236214870252,0.0012940128586778927,0.007379175978223828,True,significant
++EMA,final,macro_f1,0.000933851395727725,-0.028597241451066614,0.033589895059030817,False,difference within variability
++EMA,final,recall_normal,0.06295857988165679,0.022692313130498472,0.11378057170130829,True,significant
++EMA,final,recall_arrhythmia,-0.08852777104050451,-0.16119930545342936,-0.03757675974028718,True,significant
++EMA,final,recall_noise,0.016008537886873,0.00828300936351801,0.02677050898930673,True,significant
++EMA+thresholds_0.50_0.50,without_attention,macro_f1,-0.003161393823860803,-0.009020675620183816,0.0015710861364029826,False,difference within variability
++EMA+thresholds_0.50_0.50,without_attention,recall_normal,0.0070085470085470055,0.0009293928028951848,0.01620671693638262,True,significant
++EMA+thresholds_0.50_0.50,without_attention,recall_arrhythmia,-0.01889400921658988,-0.03664576325290156,-0.005320144117735359,True,significant
++EMA+thresholds_0.50_0.50,without_attention,recall_noise,-0.005371753824261849,-0.00958525372525733,-0.0018922982451698574,True,significant
++EMA+thresholds_0.50_0.50,without_augmentation,macro_f1,-7.60806431733263e-05,-0.0088430286087792,0.013458974214190055,False,difference within variability
++EMA+thresholds_0.50_0.50,without_augmentation,recall_normal,0.004720578566732425,-0.00913605853007476,0.024098745856649596,False,difference within variability
++EMA+thresholds_0.50_0.50,without_augmentation,recall_arrhythmia,-0.011084162017948129,-0.024966350028507323,0.0007067732865178992,False,difference within variability
++EMA+thresholds_0.50_0.50,without_augmentation,recall_noise,-0.004126645321949484,-0.006607729088591469,-0.001698778953333736,True,significant
++EMA+thresholds_0.50_0.50,reference_old_final,macro_f1,0.0,0.0,0.0,False,difference within variability
++EMA+thresholds_0.50_0.50,reference_old_final,recall_normal,0.0,0.0,0.0,False,difference within variability
++EMA+thresholds_0.50_0.50,reference_old_final,recall_arrhythmia,0.0,0.0,0.0,False,difference within variability
++EMA+thresholds_0.50_0.50,reference_old_final,recall_noise,0.0,0.0,0.0,False,difference within variability
++EMA+thresholds_0.50_0.50,final,macro_f1,0.006861659388122265,-0.025761140052772517,0.042637583284431034,False,difference within variability
++EMA+thresholds_0.50_0.50,final,recall_normal,0.08541748849441155,0.03714781320578508,0.14518714320744225,True,significant
++EMA+thresholds_0.50_0.50,final,recall_arrhythmia,-0.11113267038564156,-0.1963450327896511,-0.04762158603638366,True,significant
++EMA+thresholds_0.50_0.50,final,recall_noise,0.012130914265385973,0.006636563794963266,0.020892725708837954,True,significant
+without_attention,without_augmentation,macro_f1,0.003085313180687477,-0.003540414597790553,0.014811022643516757,False,difference within variability
+without_attention,without_augmentation,recall_normal,-0.0022879684418145806,-0.015511890947379378,0.011329937565168579,False,difference within variability
+without_attention,without_augmentation,recall_arrhythmia,0.007809847198641751,-0.00467253633406248,0.02539136064355805,False,difference within variability
+without_attention,without_augmentation,recall_noise,0.0012451085023123642,-0.0010877819861725229,0.0049288833701895815,False,difference within variability
+without_attention,reference_old_final,macro_f1,0.003161393823860803,-0.0015710861364029826,0.009020675620183816,False,difference within variability
+without_attention,reference_old_final,recall_normal,-0.0070085470085470055,-0.016206716936382638,-0.0009293928028951853,True,significant
+without_attention,reference_old_final,recall_arrhythmia,0.01889400921658988,0.005320144117735357,0.03664576325290156,True,significant
+without_attention,reference_old_final,recall_noise,0.005371753824261849,0.0018922982451698572,0.009585253725257328,True,significant
+without_attention,final,macro_f1,0.010023053211983069,-0.01989781413448798,0.042631057593353984,False,difference within variability
+without_attention,final,recall_normal,0.07840894148586455,0.034339325384335304,0.1343900258688212,True,significant
+without_attention,final,recall_arrhythmia,-0.09223866116905169,-0.16562771609232219,-0.04120886637528765,True,significant
+without_attention,final,recall_noise,0.017502668089647823,0.009316784504237776,0.02922110789458978,True,significant
+without_augmentation,reference_old_final,macro_f1,7.60806431733263e-05,-0.013458974214190058,0.008843028608779198,False,difference within variability
+without_augmentation,reference_old_final,recall_normal,-0.004720578566732425,-0.024098745856649607,0.009136058530074757,False,difference within variability
+without_augmentation,reference_old_final,recall_arrhythmia,0.011084162017948129,-0.0007067732865179004,0.02496635002850732,False,difference within variability
+without_augmentation,reference_old_final,recall_noise,0.004126645321949484,0.001698778953333735,0.006607729088591468,True,significant
+without_augmentation,final,macro_f1,0.0069377400312955915,-0.025486054576516138,0.04331103173583272,False,difference within variability
+without_augmentation,final,recall_normal,0.08069690992767913,0.03621056668071952,0.1426153478282148,True,significant
+without_augmentation,final,recall_arrhythmia,-0.10004850836769344,-0.18029024535713437,-0.04333961590848727,True,significant
+without_augmentation,final,recall_noise,0.016257559587335456,0.00923130180666116,0.0256631855051887,True,significant
+reference_old_final,final,macro_f1,0.006861659388122265,-0.025761140052772517,0.042637583284431034,False,difference within variability
+reference_old_final,final,recall_normal,0.08541748849441155,0.03714781320578508,0.14518714320744225,True,significant
+reference_old_final,final,recall_arrhythmia,-0.11113267038564156,-0.1963450327896511,-0.04762158603638366,True,significant
+reference_old_final,final,recall_noise,0.012130914265385973,0.006636563794963266,0.020892725708837954,True,significant

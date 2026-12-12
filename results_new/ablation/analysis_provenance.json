@@ -1,0 +1,45 @@
+{
+  "seeds": [
+    42,
+    43,
+    44,
+    45,
+    46
+  ],
+  "bootstrap_unit": "patient_group",
+  "bootstrap_samples": 1000,
+  "bootstrap_seed": 20261212,
+  "n_test_patient_groups": 26,
+  "paired_bootstrap": true,
+  "metrics_source": "saved per-window parquet probabilities only",
+  "outputs": {
+    "per_run_metrics.csv": {
+      "path": "C:\\Users\\yozor\\Desktop\\history\\diploma\\results_new\\ablation\\per_run_metrics.csv",
+      "sha256": "4511aece213fb22d4c610958ddd3faa7c8c1179254d5e8b1cd5ca1bc1172b5d2"
+    },
+    "table_3_2_new.csv": {
+      "path": "C:\\Users\\yozor\\Desktop\\history\\diploma\\results_new\\ablation\\table_3_2_new.csv",
+      "sha256": "220d3b9d17abffe5d7683ac02f59e63de5df263f870c585e22e90b492d5f3cf9"
+    },
+    "pairwise_diffs.csv": {
+      "path": "C:\\Users\\yozor\\Desktop\\history\\diploma\\results_new\\ablation\\pairwise_diffs.csv",
+      "sha256": "1c4a7e29dd89d94c38e9fd33cafb87a8a2543e00fb33e8de7350fc50303fa978"
+    },
+    "threshold_rules.csv": {
+      "path": "C:\\Users\\yozor\\Desktop\\history\\diploma\\results_new\\ablation\\threshold_rules.csv",
+      "sha256": "a9ee032f9515f9e7142d23f91c951d11c393220228d164e55a6edd81dfc9e6c5"
+    },
+    "cv_vs_test_by_group.csv": {
+      "path": "C:\\Users\\yozor\\Desktop\\history\\diploma\\results_new\\ablation\\cv_vs_test_by_group.csv",
+      "sha256": "489e10fed43a2aae0014135452cd58ac6753ccf2b6da8855b03dbfc64aa825ff"
+    },
+    "cv_vs_test_outliers.csv": {
+      "path": "C:\\Users\\yozor\\Desktop\\history\\diploma\\results_new\\ablation\\cv_vs_test_outliers.csv",
+      "sha256": "afbbc6ac57841ee7fa3a4e0bca70fc86e330eec431d35c695d04a93191fec99c"
+    },
+    "run_manifest.csv": {
+      "path": "C:\\Users\\yozor\\Desktop\\history\\diploma\\results_new\\ablation\\run_manifest.csv",
+      "sha256": "4bf5d3380e9bfafe0139fb37444354cd8bd4b1056b47a376115cce4a683cec75"
+    }
+  }
+}

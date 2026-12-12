@@ -10,6 +10,24 @@
 - Commit аналізу чутливості: `0bdea21`
 - Commit реалізації split v2: `6e246c6`
 - Seed побудови ext_v3 та split v2: `42`
+- Commit temporal provenance/time-disjoint noise: `698b1f4`
+- Commit єдиного OOF-протоколу та runner: `23d7993`
+- Commit зафіксованого протоколу перед batch: `2f657b8`
+- Seed навчання Сесії 2: `42, 43, 44, 45, 46`
+
+## Артефакти Сесії 2
+
+- Train NPZ SHA-256:
+  `a3d0ea76ff174dfe1ef4497b0c3de475f6cc2c0f880f746f7c09d16113795c04`.
+- Test NPZ SHA-256:
+  `b8889780cd90b87b3e948bc12434aba7793ac7d4422aacc93a2c80f48316ec79`.
+- Повна схема й аудит noise ranges:
+  `results_new/ablation/dataset_provenance.json`.
+- Команда batch: `python run_ablation.py`.
+- Точна команда, elapsed time, chosen epoch і checkpoint hash кожного run:
+  `results_new/ablation/run_manifest.csv`.
+- Фінальний checkpoint SHA-256:
+  `3dde0e3fa9054c970ae03a07c4dad4228c70b98a0319d474d1575a0dbfd89a01`.
 
 ## Платформа
 

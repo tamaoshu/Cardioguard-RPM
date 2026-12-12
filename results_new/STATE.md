@@ -78,3 +78,105 @@
 - Тест не використовувався для підбору порогів, епох або конфігурацій;
   застосовано пороги `0.5/0.5` із frozen checkpoint.
 - Відкриті питання й безпечні рішення: `results_new/QUESTIONS.md`.
+
+## Сесія 2 / Етап 2 — єдиний протокол, абляції, CI (P0)
+
+Статус: **ЗРОБЛЕНО**
+
+### Протокол і відтворення
+
+- Код metadata/time-disjoint noise: commit `698b1f4`; єдиний OOF runner:
+  `23d7993`; протокол перед batch: `2f657b8`.
+- Split: той самий `splits/split_v2.json`; NPZ повністю перебудовано.
+  Train/test лишилися `47 287 / 29 078` вікон і `40 / 26` patient groups.
+- `window_start` тепер є відліком від початку оригінального ECG, `fs` —
+  оригінальна частота. Train/test noise `bw/em/ma` розділено за неперетинними
+  половинами часу. Hashes і доказ: `results_new/ablation/dataset_provenance.json`.
+- Єдиний бюджет: 5-fold patient-group OOF, 20 epochs, seed `42…46`, однакові
+  LR/scheduler/sampler/selection. Повний опис:
+  `results_new/ablation/protocol.md`.
+- Виконано 20 унікальних навчань: 4 вагові рецептури × 5 seed. `+EMA` argmax
+  і `+EMA + thresholds` використовують ті самі збережені p, без фіктивного
+  повторного навчання. Manifest: `results_new/ablation/run_manifest.csv`.
+- Для кожного run локально збережено checkpoint, OOF і test parquet зі схемою
+  `record_id, patient_group, window_start, fs, y_true, p_normal, p_arr,
+  p_noise`; test inference почався лише після створення
+  `results_new/ablation/selection.json`.
+
+### Ключові test-числа
+
+Джерело: `results_new/ablation/table_3_2_new.csv`.
+
+- Baseline без EMA, argmax: Macro F1 `0.865103 ± 0.017267`, Macro AUC
+  `0.963119 ± 0.005262`, patient-bootstrap 95% CI F1
+  `[0.804022; 0.913546]`.
+- Стара фінальна рецептура / EMA + thresholds 0.50/0.50:
+  Macro F1 `0.878857 ± 0.006094`, Macro AUC `0.965494 ± 0.002826`,
+  CI `[0.819542; 0.925081]`.
+- Без уваги, thresholds 0.50/0.50: Macro F1 `0.882019 ± 0.006806`,
+  Macro AUC `0.966863 ± 0.001061`, CI `[0.825144; 0.927714]`.
+- Без аугментації: Macro F1 `0.878933 ± 0.008449`, CI
+  `[0.818588; 0.926701]`.
+- FINAL_CONFIG: Macro F1 `0.871996 ± 0.008736`; recall
+  Normal/Arrhythmia/Noise `0.830717 / 0.948508 / 0.870260`;
+  CI F1 `[0.811451; 0.921068]`.
+
+### Довірчі інтервали й абляції
+
+- Patient-bootstrap: 1000 перевибірок 26 test-груп; paired draws однакові для
+  конфігурацій. Повні результати:
+  `results_new/ablation/pairwise_diffs.csv`.
+- За Macro F1 **жодна чиста абляція не значуща**: усі paired 95% CI містять
+  нуль. Коректний висновок: **«різниця в межах розкиду»**.
+- EMA проти baseline: Δ F1 `+0.007827`, CI
+  `[-0.002842; 0.019774]`.
+- Без уваги проти повної рецептури: Δ F1 `+0.003161`, CI
+  `[-0.001571; 0.009021]`.
+- Без аугментації проти повної рецептури: Δ F1 `+0.000076`, CI
+  `[-0.013459; 0.008843]`.
+- Окремі class recall мають значущі trade-off, але це не є значущою перевагою
+  Macro F1. Стислий висновок: `results_new/ablation/summary.md`.
+
+### FINAL_CONFIG
+
+- Обрано **лише за OOF до test inference**: `no_attention` мав найбільший
+  середній OOF selection score `0.701556 ± 0.023897`.
+- Checkpoint: `results_new/ablation/final/model_best.pt`.
+- SHA-256:
+  `3dde0e3fa9054c970ae03a07c4dad4228c70b98a0319d474d1575a0dbfd89a01`.
+- Конфіг: EMA увімкнено, attention вимкнено, augmentation увімкнено,
+  canonical seed 42, chosen epoch і run hashes у `run_manifest.csv`.
+- Пороги з pooled OOF seed 42: `tau_arrhythmia=0.10`,
+  `tau_noise=0.70`.
+- Машиночитний запис: `results_new/ablation/final_config.json`.
+- Обмеження: OOF min recall `0.696367` не досяг floor 0.80; критерій
+  постфактум не змінювався.
+
+### Інші перевірки
+
+- AUC `0.9328`: 03/04/05 справді мають однакові ваги/p; 06 має інші ваги.
+  Точні AUC `0.9328313401` і `0.9328423910`, збіг лише після округлення.
+  Доказ: `results_new/ablation/auc_check.md`,
+  `auc_check_evidence.json`.
+- Правила argmax / 0.50/0.50 / 0.30/0.70:
+  `results_new/ablation/threshold_rules.csv` і `threshold_rules.md`.
+- Legacy CV/test recall аритмії `0.638049 / 0.865241`; новий reference seed 42
+  під однаковим argmax `0.613358 / 0.873151`. Записи-аутсайдери:
+  `results_new/ablation/cv_vs_test.md`, `cv_vs_test_outliers.csv`.
+- Legacy Macro F1 `0.8564` відтворюється на старому ext_v3; новий reference
+  не є тим самим test. Пояснення: `results_new/REPRO.md`.
+- 6 літературних кандидатів із DOI та позначенням протоколу:
+  `results_new/ablation/literature_candidates.md`.
+- Фінальні Python-тести: **61 passed**, 1 warning; лог
+  `results_new/ablation/pytest_final.txt`. IDE lint змінених файлів: помилок
+  немає.
+
+### Що лишилось
+
+- Сесії 3–4 повинні використовувати тільки `FINAL_CONFIG` вище та справжні
+  `window_start/fs`.
+- Старі per-window OOF predictions 06 відсутні, тому точні legacy
+  record-level OOF recalls неможливо відновити; це не впливає на новий
+  повністю збережений OOF.
+- Відкрите методичне обмеження: FINAL_CONFIG не виконує OOF recall floor;
+  див. `results_new/QUESTIONS.md` Q5.

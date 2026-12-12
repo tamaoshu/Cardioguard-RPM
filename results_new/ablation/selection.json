@@ -1,0 +1,71 @@
+{
+  "selection_frozen_before_test_evaluation": true,
+  "criterion": "Highest mean OOF selection_score under argmax across seeds; selection_score=0.5*mean_recall+0.5*min_recall",
+  "config_scores": {
+    "reference_old_final": {
+      "selection_per_seed": [
+        0.6658880101156273,
+        0.704453587320476,
+        0.6909774218576682,
+        0.6774842834211752,
+        0.7295811687507012
+      ],
+      "mean": 0.6936768942931296,
+      "std": 0.02473339806335393,
+      "decision_rule_for_weight_selection": "argmax"
+    },
+    "baseline_no_ema": {
+      "selection_per_seed": [
+        0.668241333942637,
+        0.697821811387463,
+        0.6752596849567706,
+        0.6770570654695918,
+        0.7214503905279641
+      ],
+      "mean": 0.6879660572568853,
+      "std": 0.02172475070489353,
+      "decision_rule_for_weight_selection": "argmax"
+    },
+    "no_attention": {
+      "selection_per_seed": [
+        0.6681607527362496,
+        0.7025476682761711,
+        0.7026187878094132,
+        0.6988456223943682,
+        0.7356093138261979
+      ],
+      "mean": 0.70155642900848,
+      "std": 0.023897331399631298,
+      "decision_rule_for_weight_selection": "argmax"
+    },
+    "no_augmentation": {
+      "selection_per_seed": [
+        0.6775982789540091,
+        0.685147822303475,
+        0.6915370408210331,
+        0.6846046458902869,
+        0.7020876117135357
+      ],
+      "mean": 0.6881950799364679,
+      "std": 0.009201091355301972,
+      "decision_rule_for_weight_selection": "argmax"
+    }
+  },
+  "selected_config": "no_attention",
+  "canonical_seed": 42,
+  "thresholds": {
+    "tau_afib": 0.1,
+    "tau_noise": 0.7,
+    "source": "canonical seed OOF only",
+    "summary": {
+      "tau": 0.1,
+      "noise_threshold": 0.7,
+      "macro_f1": 0.7333235640544254,
+      "min_class_recall": 0.6963667123177314,
+      "pathology_recall": 0.8032947316914043,
+      "floor_met": 0.0
+    }
+  },
+  "checkpoint": "C:\\Users\\yozor\\Desktop\\history\\diploma\\results_new\\ablation\\final\\model_best.pt",
+  "source_checkpoint": "C:\\Users\\yozor\\Desktop\\history\\diploma\\results_new\\ablation\\runs\\no_attention\\seed_42\\model_best.pt"
+}
