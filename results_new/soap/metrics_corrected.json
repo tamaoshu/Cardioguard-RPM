@@ -1,0 +1,16 @@
+{
+  "session_duration_min": 30,
+  "observed_span_min": 14.85,
+  "window_count": 613,
+  "hr_bpm_mean": 78.0,
+  "hr_bpm_min": 52.0,
+  "hr_bpm_max": 140.0,
+  "sdnn_ms_mean": 45.0,
+  "rmssd_ms_mean": 32.0,
+  "sqi_mean": 0.92,
+  "arrhythmia_episode_count": 368,
+  "noise_episode_count": 41,
+  "persisted_alert_count": 12,
+  "dominant_class": "ARRHYTHMIA",
+  "metrics_source": "influx_corrected_fixture"
+}
