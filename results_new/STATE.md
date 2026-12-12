@@ -391,5 +391,20 @@
 
 ## Сесія 6 / Етап 8 — фільтр і версії (P2)
 
-Див. оновлення нижче після budget-gated виконання.
+Статус: **ЧАСТКОВО (lean + versions; full band retrain budget-gated)**
+
+### Фільтр
+
+- Lean аналіз R-амплітуди після bands 0.5–8 / 0.5–25 / 1–40 і trim
+  0/400/N=FS: `results_new/filter/` (`scripts/filter_band_edge_analysis.py`).
+- Повне перенавчання FINAL_CONFIG на нових смугах (3 seed × 2 NPZ):
+  **не виконувалось** (budget після Етапу 7).
+
+### Версії / Spring Boot
+
+- Таблиця: `results_new/versions/versions.md` (офіційні URL).
+- Bump 3.3.5 → 4.1.3 на гілці `chore/spring-boot-4.1`: **FAILED** (BOM /
+  missing managed version for `spring-boot-starter-aop`). Не змерджено.
+  Деталі: `results_new/versions/spring_boot_bump.md`. Pinned лишається
+  **3.3.5** (OSS EOL).
 

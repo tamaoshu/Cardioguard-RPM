@@ -50,6 +50,17 @@
 - Commit скрипта/правила: `09126fb`
 - Commit метрик/STATE: `81939ac`
 
+## Артефакти Сесії 6 (security + versions)
+
+- Порти: default лише `frontend-client:80`; override `docker-compose.dev.yml`
+- Telemetry HMAC: `TELEMETRY_WS_SECRET` (compose + ai-dsp Settings)
+- Smoke: `http://127.0.0.1/` → 200; `POST /api/auth/login` → 200
+- Java: `mvn -f core-service verify` → **137 passed**
+- Pytest: **80 passed**, coverage 86.07%
+- Versions: `results_new/versions/versions.md`
+- Spring Boot bump attempt: `chore/spring-boot-4.1` (not merged)
+- Filter lean: `results_new/filter/`
+
 ## Артефакти Сесії 5 (perf + defects)
 
 - Backpressure: `python scripts/load_backpressure.py` →
