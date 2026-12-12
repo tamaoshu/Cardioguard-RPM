@@ -1,9 +1,12 @@
 package ua.ztu.cardioguard.kafka;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -56,5 +59,36 @@ class ControlEventProducerTest {
         assertThat(payloadCaptor.getValue()).doesNotContain("full_name");
         assertThat(payloadCaptor.getValue()).doesNotContain("email");
         assertThat(payloadCaptor.getValue()).doesNotContain("patient");
+    }
+
+    @Test
+    void publish_nullModeAndNullParams_emitsEmptyParamsObject() throws Exception {
+        UUID token = UUID.randomUUID();
+        ControlRequest request = new ControlRequest("stop", null, null);
+
+        producer.publish(token, request);
+
+        ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
+        verify(kafkaTemplate).send(
+                eq(KafkaConfig.TOPIC_CONTROL),
+                eq(token.toString()),
+                payloadCaptor.capture()
+        );
+        JsonNode root = objectMapper.readTree(payloadCaptor.getValue());
+        assertThat(root.has("mode")).isFalse();
+        assertThat(root.get("params").isObject()).isTrue();
+        assertThat(root.get("params").size()).isZero();
+    }
+
+    @Test
+    void publish_kafkaFailure_wrapsIllegalState() {
+        UUID token = UUID.randomUUID();
+        when(kafkaTemplate.send(eq(KafkaConfig.TOPIC_CONTROL), eq(token.toString()), anyString()))
+                .thenThrow(new RuntimeException("broker down"));
+
+        assertThatThrownBy(() ->
+                        producer.publish(token, new ControlRequest("start", "synthetic", null)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Failed to publish");
     }
 }

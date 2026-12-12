@@ -60,4 +60,26 @@ class PdfReportServiceTest {
         assertThat(asText).doesNotContain("medical_history");
         assertThat(asText).doesNotContain(doctor.getEmail());
     }
+
+    @Test
+    void exportPdf_nullMetricsAndBlankSoapLines_skipsTelemetryToken() {
+        ClinicalReport report = TestFixtures.report(UUID.randomUUID(), patient, doctor);
+        report.setSessionMetricsJson(null);
+        report.setSoapSummaryText("line1\n\nline3");
+        when(soapReportService.loadOwnedReport(report.getId(), principal)).thenReturn(report);
+
+        byte[] pdfNullMetrics = pdfReportService.exportPdf(report.getId(), principal);
+        assertThat(new String(pdfNullMetrics, StandardCharsets.ISO_8859_1)).startsWith("%PDF");
+
+        report.setSessionMetricsJson(java.util.Map.of(
+                "telemetry_token", "secret-token-xyz",
+                "window_count", 3
+        ));
+        when(soapReportService.loadOwnedReport(report.getId(), principal)).thenReturn(report);
+        byte[] pdfWithToken = pdfReportService.exportPdf(report.getId(), principal);
+        String asText = new String(pdfWithToken, StandardCharsets.ISO_8859_1);
+        assertThat(asText).startsWith("%PDF");
+        assertThat(asText).doesNotContain("secret-token-xyz");
+        assertThat(pdfWithToken.length).isGreaterThan(100);
+    }
 }
