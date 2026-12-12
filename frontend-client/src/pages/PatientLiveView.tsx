@@ -74,7 +74,9 @@ export function PatientLiveView() {
   const [soapBusy, setSoapBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [soapError, setSoapError] = useState<string | null>(null);
+  const [soapMessage, setSoapMessage] = useState<string | null>(null);
   const [soapReport, setSoapReport] = useState<ClinicalReport | null>(null);
+  const soapGenIdRef = useRef(0);
   const [clearBusy, setClearBusy] = useState(false);
   const [clearMessage, setClearMessage] = useState<string | null>(null);
   const [showFiltered, setShowFiltered] = useState(true);
@@ -217,21 +219,32 @@ export function PatientLiveView() {
     [patient, upsertAlert, t],
   );
 
+  useEffect(() => {
+    return () => {
+      soapGenIdRef.current += 1;
+    };
+  }, [patientId]);
+
   const onGenerateSoap = useCallback(async () => {
-    if (!patient) return;
-    setSoapOpen(true);
+    if (!patient || soapBusy) return;
+    const genId = ++soapGenIdRef.current;
     setSoapBusy(true);
     setSoapError(null);
+    setSoapMessage(t("soapStarted"));
     try {
       const report = await generateSoapReport(patient.id, 30);
+      if (genId !== soapGenIdRef.current) return;
       setSoapReport(report);
+      setSoapMessage(t("soapReady"));
+      setSoapOpen(true);
     } catch (err) {
-      setSoapReport(null);
+      if (genId !== soapGenIdRef.current) return;
       setSoapError(apiErrorMessage(err, t("errorGeneric")));
+      setSoapMessage(null);
     } finally {
-      setSoapBusy(false);
+      if (genId === soapGenIdRef.current) setSoapBusy(false);
     }
-  }, [patient, t]);
+  }, [patient, soapBusy, t]);
 
   const onDownloadPdf = useCallback(async () => {
     if (!soapReport) return;
@@ -267,6 +280,8 @@ export function PatientLiveView() {
       reset();
       setSoapReport(null);
       setSoapOpen(false);
+      setSoapMessage(null);
+      setSoapError(null);
       setClearMessage(
         interpolate(t("clearDemoDone"), {
           alerts: result.alertsDeleted,
@@ -387,12 +402,26 @@ export function PatientLiveView() {
               </Button>
               <Button
                 variant="outline"
+                disabled={!soapReport}
+                onClick={() => {
+                  setSoapError(null);
+                  setSoapOpen(true);
+                }}
+              >
+                {t("openSoapReport")}
+              </Button>
+              <Button
+                variant="outline"
                 disabled={!soapReport || pdfBusy}
                 onClick={() => void onDownloadPdf()}
               >
                 {pdfBusy ? t("saving") : t("exportPdf")}
               </Button>
             </div>
+            {soapMessage ? (
+              <p className="mt-2 text-xs text-muted">{soapMessage}</p>
+            ) : null}
+            {soapError ? <p className="mt-2 text-xs text-ink">{soapError}</p> : null}
           </div>
 
           {isDemoPatient(patient.telemetryToken) ? (

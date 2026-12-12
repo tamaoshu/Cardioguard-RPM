@@ -122,6 +122,7 @@ def generate_dsp_before_after(
     *,
     raw_dir: Path = DEFAULT_RAW_DIR,
     record_id: int = 100,
+    lang: str = "en",
 ) -> Path:
     """Генерує звіт про DSP preprocessing до і після фільтрації"""
     clean = _load_raw_segment_mv(raw_dir, record_id=record_id)
@@ -131,29 +132,47 @@ def generate_dsp_before_after(
 
     t = np.arange(noisy.shape[0], dtype=np.float64) / float(FS)
 
+    if lang == "uk":
+        labels = {
+            "suptitle": "DSP-передопрацювання: до та після смугової фільтрації",
+            "raw_title": (
+                f"Сира ЕКГ з шумом та дрейфом ізолінії (запис {record_id})"
+            ),
+            "filtered_title": (
+                "ЕКГ після смугового фільтра Баттерворта "
+                f"(порядок=4, [0.5, 8.0] Гц @ {FS} Гц)"
+            ),
+            "ylabel": "Амплітуда [мВ]",
+            "xlabel": "Час [с]",
+        }
+    else:
+        labels = {
+            "suptitle": "DSP preprocessing: before and after bandpass filtering",
+            "raw_title": (
+                f"Raw ECG with noise and baseline wander (Record {record_id})"
+            ),
+            "filtered_title": (
+                "Butterworth bandpass filtered ECG "
+                f"(order=4, [0.5, 8.0] Hz @ {FS} Hz)"
+            ),
+            "ylabel": "Amplitude [mV]",
+            "xlabel": "Time [s]",
+        }
+
     fig, axes = plt.subplots(2, 1, figsize=(8.5, 5.2), sharex=True)
     axes[0].plot(t, noisy, color="#1a365d", linewidth=0.85)
-    axes[0].set_ylabel("Amplitude [mV]")
-    axes[0].set_title(
-        f"Raw ECG with noise and baseline wander (Record {record_id})"
-    )
+    axes[0].set_ylabel(labels["ylabel"])
+    axes[0].set_title(labels["raw_title"])
     axes[0].grid(True, alpha=0.35)
 
     axes[1].plot(t, filtered, color="#9b2c2c", linewidth=0.85)
     axes[1].axhline(0.0, color="0.45", linewidth=0.6, linestyle="--")
-    axes[1].set_xlabel("Time [s]")
-    axes[1].set_ylabel("Amplitude [mV]")
-    axes[1].set_title(
-        "Butterworth bandpass filtered ECG "
-        f"(order=4, [{0.5}, {8.0}] Hz @ {FS} Hz)"
-    )
+    axes[1].set_xlabel(labels["xlabel"])
+    axes[1].set_ylabel(labels["ylabel"])
+    axes[1].set_title(labels["filtered_title"])
     axes[1].grid(True, alpha=0.35)
 
-    fig.suptitle(
-        "DSP preprocessing: before and after bandpass filtering",
-        fontsize=13,
-        y=1.01,
-    )
+    fig.suptitle(labels["suptitle"], fontsize=13, y=1.01)
     fig.tight_layout()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, dpi=FIGURE_DPI)

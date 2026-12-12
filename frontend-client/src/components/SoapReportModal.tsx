@@ -41,7 +41,7 @@ export function SoapReportModal({
               </div>
             ) : null}
           </div>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
+          <Button variant="ghost" onClick={onClose}>
             {t("close")}
           </Button>
         </div>
@@ -59,7 +59,7 @@ export function SoapReportModal({
         </div>
 
         <div className="flex justify-end gap-2 border-t border-border px-4 py-3">
-          <Button variant="outline" onClick={onClose} disabled={busy}>
+          <Button variant="outline" onClick={onClose}>
             {t("close")}
           </Button>
           <Button
