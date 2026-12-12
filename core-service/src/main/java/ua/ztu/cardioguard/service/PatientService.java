@@ -129,7 +129,7 @@ public class PatientService {
 
     private double normalizeThreshold(double raw) {
         double value = raw > 1.0 ? raw / 100.0 : raw;
-        if (value < 0.20 || value > 0.95) {
+        if (value < 0.35 || value > 0.95) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "alertThreshold out of range");
         }
         return value;

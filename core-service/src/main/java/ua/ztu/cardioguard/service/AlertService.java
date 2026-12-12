@@ -145,16 +145,28 @@ public class AlertService {
     }
 
     private String classifyRisk(AnalysisBlock analysis, double pArrhythmia, double threshold) {
+        double floor = properties.alert().preAlertFloor();
         if (analysis.alertBlocked() || analysis.sqi() < properties.alert().sqiMin()) {
             return "UNRELIABLE";
         }
-        if (pArrhythmia < properties.alert().preAlertFloor()) {
+        // Noise windows must never become CRITICAL (resets consecutive streak).
+        if (isPredictedNoise(analysis.predictedClass())) {
+            return pArrhythmia < floor ? "NORMAL" : "PRE_ALERT";
+        }
+        // Explicit priority: NORMAL below floor, then PRE_ALERT below θ,
+        // CRITICAL only when p >= max(θ, floor) so θ < floor cannot empty PRE_ALERT
+        // into an overlapping CRITICAL band.
+        if (pArrhythmia < floor) {
             return "NORMAL";
         }
         if (pArrhythmia < threshold) {
             return "PRE_ALERT";
         }
         return "CRITICAL";
+    }
+
+    private static boolean isPredictedNoise(String predictedClass) {
+        return predictedClass != null && "NOISE".equalsIgnoreCase(predictedClass.trim());
     }
 
     private double probability(AnalysisBlock analysis, String key) {

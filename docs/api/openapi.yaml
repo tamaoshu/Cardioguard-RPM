@@ -808,7 +808,9 @@ components:
           type: number
           format: double
           nullable: true
-          description: Поріг P(ARRHYTHMIA); якщо null — значення за замовчуванням
+          minimum: 0.35
+          maximum: 0.95
+          description: Поріг P(ARRHYTHMIA); якщо null — значення за замовчуванням; мінімум 0.35 (= pre-alert floor)
 
     UpdateThresholdRequest:
       type: object
@@ -817,6 +819,8 @@ components:
         alertThreshold:
           type: number
           format: double
+          minimum: 0.35
+          maximum: 0.95
 
     PatientSummary:
       type: object
@@ -833,6 +837,8 @@ components:
         alertThreshold:
           type: number
           format: double
+          minimum: 0.35
+          maximum: 0.95
         birthYear:
           type: integer
         biologicalSex:
