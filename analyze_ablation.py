@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
+from prediction_io import sha256_file
 from train import predict_with_thresholds
 
 ROOT = Path(__file__).resolve().parent
@@ -201,6 +202,7 @@ def analyze(
 ) -> None:
     selection = json.loads((out_dir / "selection.json").read_text(encoding="utf-8"))
     views = _views(selection)
+    _write_run_manifest(out_dir, seeds)
     base = _load_frame(out_dir, "reference_old_final", seeds[0], "test")
     groups = sorted(base["patient_group"].astype(str).unique())
     if len(groups) != 26:
@@ -338,6 +340,84 @@ def analyze(
 
     _write_threshold_analysis(out_dir, seeds)
     _write_cv_vs_test(out_dir, seeds[0])
+    provenance = {
+        "seeds": seeds,
+        "bootstrap_unit": "patient_group",
+        "bootstrap_samples": bootstrap_samples,
+        "bootstrap_seed": bootstrap_seed,
+        "n_test_patient_groups": len(groups),
+        "paired_bootstrap": True,
+        "metrics_source": "saved per-window parquet probabilities only",
+        "outputs": {
+            name: {
+                "path": str(out_dir / name),
+                "sha256": sha256_file(out_dir / name),
+            }
+            for name in (
+                "per_run_metrics.csv",
+                "table_3_2_new.csv",
+                "pairwise_diffs.csv",
+                "threshold_rules.csv",
+                "cv_vs_test_by_group.csv",
+                "cv_vs_test_outliers.csv",
+                "run_manifest.csv",
+            )
+        },
+    }
+    (out_dir / "analysis_provenance.json").write_text(
+        json.dumps(provenance, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _write_run_manifest(out_dir: Path, seeds: list[int]) -> None:
+    rows: list[dict[str, object]] = []
+    for config in (
+        "reference_old_final",
+        "baseline_no_ema",
+        "no_attention",
+        "no_augmentation",
+    ):
+        for seed in seeds:
+            run_dir = out_dir / "runs" / config / f"seed_{seed}"
+            report = json.loads(
+                (run_dir / "report.json").read_text(encoding="utf-8")
+            )
+            chosen_index = int(report["chosen_epoch"]) - 1
+            test_artifact = report["test_artifact"]
+            rows.append(
+                {
+                    "config": config,
+                    "seed": seed,
+                    "folds": int(report["folds"]),
+                    "epochs_budget": int(report["epochs_budget"]),
+                    "chosen_epoch": int(report["chosen_epoch"]),
+                    "oof_macro_f1": float(
+                        report["oof"]["macro_f1_at_chosen"]
+                    ),
+                    "oof_selection_score": float(
+                        report["oof"]["selection_per_epoch"][chosen_index]
+                    ),
+                    "elapsed_sec": float(report["elapsed_sec"]),
+                    "checkpoint": str(run_dir / "model_best.pt"),
+                    "checkpoint_sha256": str(
+                        test_artifact["checkpoint_sha256"]
+                    ),
+                    "oof_predictions": str(
+                        run_dir / "oof_predictions.parquet"
+                    ),
+                    "test_predictions": str(
+                        run_dir / "test_predictions.parquet"
+                    ),
+                    "train_dataset_sha256": str(
+                        report["artifacts"]["train_dataset_sha256"]
+                    ),
+                    "test_dataset_sha256": str(
+                        test_artifact["dataset_sha256"]
+                    ),
+                }
+            )
+    pd.DataFrame(rows).to_csv(out_dir / "run_manifest.csv", index=False)
 
 
 def _write_threshold_analysis(out_dir: Path, seeds: list[int]) -> None:
