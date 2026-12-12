@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
@@ -39,6 +40,7 @@ MIX_FRACTION_OF_NORMAL: Final[float] = 0.50
 MILD_NOISE_SNR_LEVELS_DB: Final[tuple[int, ...]] = (6, 12)
 MILD_NOISE_FRACTION_OF_NORMAL: Final[float] = 0.15
 SEED: Final[int] = 42
+NO_NOISE_START: Final[int] = -1
 
 AFDB_NORMAL_RHYTHMS: Final[frozenset[str]] = frozenset({"(N", "(N)", "N"})
 AFDB_AFIB_RHYTHMS: Final[frozenset[str]] = frozenset(
@@ -68,6 +70,93 @@ AFDB_OTHER_ARRHYTHMIA: Final[frozenset[str]] = frozenset(
         "(J",
     }
 )
+
+
+@dataclass(frozen=True)
+class WindowSet:
+    """Aligned window arrays, including original-record and noise provenance."""
+
+    X: np.ndarray
+    y: np.ndarray
+    record_ids: np.ndarray
+    window_starts: np.ndarray
+    fs: np.ndarray
+    noise_tracks: np.ndarray
+    noise_starts: np.ndarray
+    noise_fs: np.ndarray
+
+    def __post_init__(self) -> None:
+        n = int(self.y.shape[0])
+        arrays = {
+            "X": self.X,
+            "record_ids": self.record_ids,
+            "window_starts": self.window_starts,
+            "fs": self.fs,
+            "noise_tracks": self.noise_tracks,
+            "noise_starts": self.noise_starts,
+            "noise_fs": self.noise_fs,
+        }
+        for name, value in arrays.items():
+            if value.shape[0] != n:
+                raise ValueError(f"{name} has {value.shape[0]} rows; expected {n}")
+
+    def take(self, indices: np.ndarray) -> "WindowSet":
+        return WindowSet(
+            self.X[indices],
+            self.y[indices],
+            self.record_ids[indices],
+            self.window_starts[indices],
+            self.fs[indices],
+            self.noise_tracks[indices],
+            self.noise_starts[indices],
+            self.noise_fs[indices],
+        )
+
+
+def _window_set(
+    X: np.ndarray,
+    y: np.ndarray,
+    record_ids: np.ndarray,
+    window_starts: np.ndarray,
+    fs: np.ndarray,
+    *,
+    noise_tracks: np.ndarray | None = None,
+    noise_starts: np.ndarray | None = None,
+    noise_fs: np.ndarray | None = None,
+) -> WindowSet:
+    n = int(y.shape[0])
+    return WindowSet(
+        X=np.asarray(X, dtype=np.float32),
+        y=np.asarray(y, dtype=np.int64),
+        record_ids=np.asarray(record_ids, dtype=np.int32),
+        window_starts=np.asarray(window_starts, dtype=np.int64),
+        fs=np.asarray(fs, dtype=np.int32),
+        noise_tracks=(
+            np.full(n, "", dtype="<U2")
+            if noise_tracks is None
+            else np.asarray(noise_tracks, dtype="<U2")
+        ),
+        noise_starts=(
+            np.full(n, NO_NOISE_START, dtype=np.int64)
+            if noise_starts is None
+            else np.asarray(noise_starts, dtype=np.int64)
+        ),
+        noise_fs=(
+            np.zeros(n, dtype=np.int32)
+            if noise_fs is None
+            else np.asarray(noise_fs, dtype=np.int32)
+        ),
+    )
+
+
+def _empty_window_set() -> WindowSet:
+    return _window_set(
+        np.empty((0, pp.WINDOW_SAMPLES), dtype=np.float32),
+        np.empty((0,), dtype=np.int64),
+        np.empty((0,), dtype=np.int32),
+        np.empty((0,), dtype=np.int64),
+        np.empty((0,), dtype=np.int32),
+    )
 
 
 def load_split_config(path: Path) -> dict[str, dict[str, set[str]] | int]:
@@ -152,34 +241,40 @@ def _sample_noise_segment(
     tracks: dict[str, np.ndarray],
     length: int,
     rng: np.random.Generator,
-) -> np.ndarray:
+    *,
+    split_name: str,
+) -> tuple[np.ndarray, str, int]:
+    """Sample from a time-disjoint half of an NSTDB noise track."""
+    if split_name not in {"train", "test"}:
+        raise ValueError(f"split_name must be train or test, got {split_name!r}")
     name = str(rng.choice(list(tracks.keys())))
     track = tracks[name]
-    if track.shape[0] < length:
-        reps = int(np.ceil(length / track.shape[0]))
-        track = np.tile(track, reps)
-    start = int(rng.integers(0, track.shape[0] - length + 1))
-    return track[start : start + length].astype(np.float64, copy=True)
+    midpoint = int(track.shape[0] // 2)
+    low = 0 if split_name == "train" else midpoint
+    high_exclusive = midpoint - length + 1 if split_name == "train" else track.shape[0] - length + 1
+    if high_exclusive <= low:
+        raise ValueError(
+            f"Noise track {name} is too short for disjoint {split_name} sampling: "
+            f"n={track.shape[0]}, length={length}"
+        )
+    start = int(rng.integers(low, high_exclusive))
+    segment = track[start : start + length].astype(np.float64, copy=True)
+    return segment, name, start
 
 def mix_noise_onto_normal_windows(
-    X: np.ndarray,
-    y: np.ndarray,
-    record_ids: np.ndarray,
+    clean_set: WindowSet,
     tracks: dict[str, np.ndarray],
     *,
+    split_name: str,
     fraction: float = MIX_FRACTION_OF_NORMAL,
     snr_levels: tuple[int, ...] = MIX_SNR_LEVELS_DB,
     seed: int = SEED,
     label: int = pp.LABEL_NOISE,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    normal_idx = np.flatnonzero(y == pp.LABEL_NORMAL)
+) -> WindowSet:
+    normal_idx = np.flatnonzero(clean_set.y == pp.LABEL_NORMAL)
     if normal_idx.size == 0:
         logger.warning("No Normal windows available for noise mixing")
-        return (
-            np.empty((0, pp.WINDOW_SAMPLES), dtype=np.float32),
-            np.empty((0,), dtype=np.int64),
-            np.empty((0,), dtype=np.int32),
-        )
+        return _empty_window_set()
 
     rng = np.random.default_rng(seed)
     n_mix = max(1, int(round(fraction * normal_idx.size)))
@@ -188,10 +283,17 @@ def mix_noise_onto_normal_windows(
     windows: list[np.ndarray] = []
     labels: list[int] = []
     rids: list[int] = []
+    starts: list[int] = []
+    source_fs: list[int] = []
+    noise_names: list[str] = []
+    noise_starts: list[int] = []
 
     for idx in chosen:
-        clean = np.asarray(X[int(idx)], dtype=np.float64)
-        noise = _sample_noise_segment(tracks, clean.shape[0], rng)
+        row = int(idx)
+        clean = np.asarray(clean_set.X[row], dtype=np.float64)
+        noise, noise_name, noise_start = _sample_noise_segment(
+            tracks, clean.shape[0], rng, split_name=split_name
+        )
         snr = int(rng.choice(snr_levels))
         rms_s = _rms(clean)
         rms_n = _rms(noise)
@@ -200,7 +302,11 @@ def mix_noise_onto_normal_windows(
         noisy = pp.zscore_normalize(noisy, eps=pp.ZSCORE_EPS).astype(np.float32)
         windows.append(noisy)
         labels.append(int(label))
-        rids.append(_mix_record_id(int(record_ids[int(idx)]), snr))
+        rids.append(_mix_record_id(int(clean_set.record_ids[row]), snr))
+        starts.append(int(clean_set.window_starts[row]))
+        source_fs.append(int(clean_set.fs[row]))
+        noise_names.append(noise_name)
+        noise_starts.append(noise_start)
 
     logger.info(
         "Noise-mix: %d windows from %d Normal (fraction=%.2f, SNR=%s, label=%d)",
@@ -210,10 +316,15 @@ def mix_noise_onto_normal_windows(
         list(snr_levels),
         int(label),
     )
-    return (
+    return _window_set(
         np.stack(windows, axis=0),
         np.asarray(labels, dtype=np.int64),
         np.asarray(rids, dtype=np.int32),
+        np.asarray(starts, dtype=np.int64),
+        np.asarray(source_fs, dtype=np.int32),
+        noise_tracks=np.asarray(noise_names, dtype="<U2"),
+        noise_starts=np.asarray(noise_starts, dtype=np.int64),
+        noise_fs=np.full(len(windows), pp.FS_TARGET, dtype=np.int32),
     )
 
 def _resample_to_100(signal: np.ndarray, fs_orig: int) -> np.ndarray:
@@ -239,11 +350,12 @@ def _filter_burn_in(signal_100hz: np.ndarray, sos: np.ndarray) -> np.ndarray:
 def _segment_forced_label(
     signal: np.ndarray,
     label: int,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     n = signal.shape[0]
     if n < pp.WINDOW_SAMPLES:
         return (
             np.empty((0, pp.WINDOW_SAMPLES), dtype=np.float32),
+            np.empty((0,), dtype=np.int64),
             np.empty((0,), dtype=np.int64),
         )
     starts = np.arange(0, n - pp.WINDOW_SAMPLES + 1, pp.STEP_SAMPLES, dtype=np.int64)
@@ -262,8 +374,13 @@ def _segment_forced_label(
         return (
             np.empty((0, pp.WINDOW_SAMPLES), dtype=np.float32),
             np.empty((0,), dtype=np.int64),
+            np.empty((0,), dtype=np.int64),
         )
-    return np.stack(windows, axis=0), np.asarray(labels, dtype=np.int64)
+    return (
+        np.stack(windows, axis=0),
+        np.asarray(labels, dtype=np.int64),
+        starts,
+    )
 
 def _afdb_aux_to_label(aux: str) -> int | None:
     token = (aux or "").strip()
@@ -292,7 +409,7 @@ def process_mitbih_subset(
     record_ids: set[int],
     sos: np.ndarray,
     split_name: str,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> WindowSet:
     available = pp.discover_record_ids(raw_dir)
     selected = sorted(set(available) & record_ids - pp.PACEMAKER_RECORDS)
     missing = sorted(record_ids - set(available))
@@ -301,16 +418,20 @@ def process_mitbih_subset(
     X_parts: list[np.ndarray] = []
     y_parts: list[np.ndarray] = []
     rid_parts: list[np.ndarray] = []
+    start_parts: list[np.ndarray] = []
+    fs_parts: list[np.ndarray] = []
     for rid in selected:
-        result = pp.process_record(rid, raw_dir, sos=sos)
+        result = pp.process_record(rid, raw_dir, sos=sos, return_metadata=True)
         if result is None:
             continue
-        X_rec, y_rec = result
+        X_rec, y_rec, starts_rec, fs_rec = result
         if X_rec.shape[0] == 0:
             continue
         X_parts.append(X_rec)
         y_parts.append(y_rec)
         rid_parts.append(np.full(y_rec.shape[0], rid, dtype=np.int32))
+        start_parts.append(starts_rec)
+        fs_parts.append(fs_rec)
         logger.info(
             "MIT-BIH %d [%s]: %d windows",
             rid,
@@ -319,10 +440,12 @@ def process_mitbih_subset(
         )
     if not X_parts:
         raise RuntimeError(f"No MIT-BIH windows for split={split_name}")
-    return (
+    return _window_set(
         np.concatenate(X_parts, axis=0),
         np.concatenate(y_parts, axis=0),
         np.concatenate(rid_parts, axis=0),
+        np.concatenate(start_parts, axis=0),
+        np.concatenate(fs_parts, axis=0),
     )
 
 def process_nstdb(
@@ -330,10 +453,7 @@ def process_nstdb(
     sos: np.ndarray,
     train_names: set[str],
     test_names: set[str],
-) -> tuple[
-    tuple[np.ndarray, np.ndarray, np.ndarray],
-    tuple[np.ndarray, np.ndarray, np.ndarray],
-]:
+) -> tuple[WindowSet, WindowSet]:
     import wfdb
 
     records_path = nstdb_dir / "RECORDS"
@@ -346,9 +466,13 @@ def process_nstdb(
     train_X: list[np.ndarray] = []
     train_y: list[np.ndarray] = []
     train_r: list[np.ndarray] = []
+    train_starts: list[np.ndarray] = []
+    train_fs: list[np.ndarray] = []
     test_X: list[np.ndarray] = []
     test_y: list[np.ndarray] = []
     test_r: list[np.ndarray] = []
+    test_starts: list[np.ndarray] = []
+    test_fs: list[np.ndarray] = []
 
     for name in names:
         snr = _parse_nstdb_snr(name)
@@ -364,7 +488,9 @@ def process_nstdb(
             fs = int(record.fs) if record.fs else NSTDB_FS
             signal_100 = _resample_to_100(sig, fs)
             filtered = _filter_burn_in(signal_100, sos)
-            X_rec, y_rec = _segment_forced_label(filtered, pp.LABEL_NOISE)
+            X_rec, y_rec, starts_100 = _segment_forced_label(
+                filtered, pp.LABEL_NOISE
+            )
         except Exception as exc:  # noqa: BLE001 - continue other records
             logger.error("NSTDB %s failed: %s", name, exc)
             continue
@@ -372,30 +498,47 @@ def process_nstdb(
             continue
         rid = _nstdb_record_id(name, snr)
         rids = np.full(y_rec.shape[0], rid, dtype=np.int32)
+        starts_orig = np.rint(
+            (starts_100 + pp.BURN_IN_SAMPLES) * fs / pp.FS_TARGET
+        ).astype(np.int64)
+        source_fs = np.full(y_rec.shape[0], fs, dtype=np.int32)
         logger.info("NSTDB %s SNR=%d → %d Noise windows (id=%d)", name, snr, y_rec.size, rid)
         if name in train_names:
             train_X.append(X_rec)
             train_y.append(y_rec)
             train_r.append(rids)
+            train_starts.append(starts_orig)
+            train_fs.append(source_fs)
         elif name in test_names:
             test_X.append(X_rec)
             test_y.append(y_rec)
             test_r.append(rids)
+            test_starts.append(starts_orig)
+            test_fs.append(source_fs)
         else:
             raise ValueError(f"NSTDB record {name} has no split_v2 assignment")
 
     def _cat(
-        xs: list[np.ndarray], ys: list[np.ndarray], rs: list[np.ndarray]
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        xs: list[np.ndarray],
+        ys: list[np.ndarray],
+        rs: list[np.ndarray],
+        starts: list[np.ndarray],
+        source_fs: list[np.ndarray],
+    ) -> WindowSet:
         if not xs:
-            return (
-                np.empty((0, pp.WINDOW_SAMPLES), dtype=np.float32),
-                np.empty((0,), dtype=np.int64),
-                np.empty((0,), dtype=np.int32),
-            )
-        return np.concatenate(xs), np.concatenate(ys), np.concatenate(rs)
+            return _empty_window_set()
+        return _window_set(
+            np.concatenate(xs),
+            np.concatenate(ys),
+            np.concatenate(rs),
+            np.concatenate(starts),
+            np.concatenate(source_fs),
+        )
 
-    return _cat(train_X, train_y, train_r), _cat(test_X, test_y, test_r)
+    return (
+        _cat(train_X, train_y, train_r, train_starts, train_fs),
+        _cat(test_X, test_y, test_r, test_starts, test_fs),
+    )
 
 def _build_afdb_timeline(
     n_samples_100: int,
@@ -443,10 +586,7 @@ def process_afdb(
     sos: np.ndarray,
     train_names: set[str],
     test_names: set[str],
-) -> tuple[
-    tuple[np.ndarray, np.ndarray, np.ndarray],
-    tuple[np.ndarray, np.ndarray, np.ndarray],
-]:
+) -> tuple[WindowSet, WindowSet]:
     import wfdb
 
     records_path = afdb_dir / "RECORDS"
@@ -456,7 +596,9 @@ def process_afdb(
         if line.strip() and not line.startswith("#")
     ]
 
-    per_record: list[tuple[str, int, np.ndarray, np.ndarray]] = []
+    per_record: list[
+        tuple[str, int, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
+    ] = []
 
     for name in names:
         if name in AFDB_SKIP:
@@ -510,7 +652,9 @@ def process_afdb(
                 continue
             filtered = filtered_full[pp.BURN_IN_SAMPLES :]
             sample_labels = sample_labels[pp.BURN_IN_SAMPLES :]
-            X_rec, y_rec = pp.segment_and_label(filtered, sample_labels)
+            X_rec, y_rec, starts_100 = pp.segment_and_label_with_starts(
+                filtered, sample_labels
+            )
         except Exception as exc:  # noqa: BLE001
             logger.error("AFDB %s failed: %s", name, exc)
             continue
@@ -519,6 +663,10 @@ def process_afdb(
             logger.warning("AFDB %s produced zero windows", name)
             continue
         rid = _afdb_record_id(name)
+        starts_orig = np.rint(
+            (starts_100 + pp.BURN_IN_SAMPLES) * fs / pp.FS_TARGET
+        ).astype(np.int64)
+        source_fs = np.full(y_rec.shape[0], fs, dtype=np.int32)
         logger.info(
             "AFDB %s → %d windows (id=%d) N=%d A=%d Noise=%d",
             name,
@@ -528,12 +676,14 @@ def process_afdb(
             int(np.sum(y_rec == pp.LABEL_AFIB)),
             int(np.sum(y_rec == pp.LABEL_NOISE)),
         )
-        per_record.append((name, rid, X_rec, y_rec))
+        per_record.append(
+            (name, rid, X_rec, y_rec, starts_orig, source_fs)
+        )
 
     if len(per_record) < 2:
         raise RuntimeError(f"Need >=2 AFDB records with windows, got {len(per_record)}")
 
-    produced_names = {name for name, _, _, _ in per_record}
+    produced_names = {item[0] for item in per_record}
     expected_names = train_names | test_names
     missing = sorted(expected_names - produced_names)
     unexpected = sorted(produced_names - expected_names)
@@ -542,49 +692,79 @@ def process_afdb(
             f"AFDB split/data mismatch: missing={missing}, unexpected={unexpected}"
         )
 
-    def _gather(selected_names: set[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def _gather(selected_names: set[str]) -> WindowSet:
         xs: list[np.ndarray] = []
         ys: list[np.ndarray] = []
         rs: list[np.ndarray] = []
-        for name, rid, X_rec, y_rec in per_record:
+        starts: list[np.ndarray] = []
+        source_fs: list[np.ndarray] = []
+        for name, rid, X_rec, y_rec, starts_rec, fs_rec in per_record:
             if name not in selected_names:
                 continue
             xs.append(X_rec)
             ys.append(y_rec)
             rs.append(np.full(y_rec.shape[0], rid, dtype=np.int32))
-        return np.concatenate(xs), np.concatenate(ys), np.concatenate(rs)
+            starts.append(starts_rec)
+            source_fs.append(fs_rec)
+        return _window_set(
+            np.concatenate(xs),
+            np.concatenate(ys),
+            np.concatenate(rs),
+            np.concatenate(starts),
+            np.concatenate(source_fs),
+        )
 
     train = _gather(train_names)
     test = _gather(test_names)
     logger.info(
         "AFDB split: train records=%d windows=%d | test records=%d windows=%d",
         len(train_names),
-        train[0].shape[0],
+        train.X.shape[0],
         len(test_names),
-        test[0].shape[0],
+        test.X.shape[0],
     )
     return train, test
 
 def _merge(
-    parts: list[tuple[np.ndarray, np.ndarray, np.ndarray]],
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    xs = [p[0] for p in parts if p[0].size]
-    ys = [p[1] for p in parts if p[1].size]
-    rs = [p[2] for p in parts if p[2].size]
-    if not xs:
+    parts: list[WindowSet],
+) -> WindowSet:
+    nonempty = [part for part in parts if part.X.size]
+    if not nonempty:
         raise RuntimeError("No windows to merge")
-    return np.concatenate(xs), np.concatenate(ys), np.concatenate(rs)
+    return WindowSet(
+        *(
+            np.concatenate([getattr(part, field) for part in nonempty])
+            for field in (
+                "X",
+                "y",
+                "record_ids",
+                "window_starts",
+                "fs",
+                "noise_tracks",
+                "noise_starts",
+                "noise_fs",
+            )
+        )
+    )
 
 def _save_npz(
     path: Path,
-    X: np.ndarray,
-    y: np.ndarray,
-    record_ids: np.ndarray,
+    windows: WindowSet,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(path, X=X, y=y, record_ids=record_ids)
+    np.savez_compressed(
+        path,
+        X=windows.X,
+        y=windows.y,
+        record_ids=windows.record_ids,
+        window_starts=windows.window_starts,
+        fs=windows.fs,
+        noise_tracks=windows.noise_tracks,
+        noise_starts=windows.noise_starts,
+        noise_fs=windows.noise_fs,
+    )
     logger.info("Wrote %s", path)
-    pp.print_dataset_summary(X, y, record_ids)
+    pp.print_dataset_summary(windows.X, windows.y, windows.record_ids)
 
 def build_extended_datasets(
     raw_dir: Path,
@@ -629,36 +809,32 @@ def build_extended_datasets(
     logger.info("=== NSTDB noise tracks (bw/em/ma) mix ===")
     tracks = load_nstdb_noise_tracks(nstdb_dir)
     mix_train = mix_noise_onto_normal_windows(
-        mit_train[0],
-        mit_train[1],
-        mit_train[2],
+        mit_train,
         tracks,
+        split_name="train",
         seed=SEED,
     )
     mix_test = mix_noise_onto_normal_windows(
-        mit_test[0],
-        mit_test[1],
-        mit_test[2],
+        mit_test,
         tracks,
+        split_name="test",
         seed=SEED + 1,
     )
 
     logger.info("=== NSTDB mild-noise Normal windows (kept as Normal) ===")
     mild_train = mix_noise_onto_normal_windows(
-        mit_train[0],
-        mit_train[1],
-        mit_train[2],
+        mit_train,
         tracks,
+        split_name="train",
         fraction=MILD_NOISE_FRACTION_OF_NORMAL,
         snr_levels=MILD_NOISE_SNR_LEVELS_DB,
         seed=SEED + 10,
         label=pp.LABEL_NORMAL,
     )
     mild_test = mix_noise_onto_normal_windows(
-        mit_test[0],
-        mit_test[1],
-        mit_test[2],
+        mit_test,
         tracks,
+        split_name="test",
         fraction=MILD_NOISE_FRACTION_OF_NORMAL,
         snr_levels=MILD_NOISE_SNR_LEVELS_DB,
         seed=SEED + 11,
@@ -673,19 +849,17 @@ def build_extended_datasets(
         test_records["AFDB"],
     )
 
-    X_tr, y_tr, r_tr = _merge([mit_train, nst_train, af_train, mix_train, mild_train])
-    X_te, y_te, r_te = _merge([mit_test, nst_test, af_test, mix_test, mild_test])
+    train = _merge([mit_train, nst_train, af_train, mix_train, mild_train])
+    test = _merge([mit_test, nst_test, af_test, mix_test, mild_test])
 
     rng = np.random.default_rng(SEED)
-    perm_tr = rng.permutation(X_tr.shape[0])
-    perm_te = rng.permutation(X_te.shape[0])
-    X_tr, y_tr, r_tr = X_tr[perm_tr], y_tr[perm_tr], r_tr[perm_tr]
-    X_te, y_te, r_te = X_te[perm_te], y_te[perm_te], r_te[perm_te]
+    train = train.take(rng.permutation(train.X.shape[0]))
+    test = test.take(rng.permutation(test.X.shape[0]))
 
     print("\n=== TRAIN EXT ===")
-    _save_npz(train_out, X_tr, y_tr, r_tr)
+    _save_npz(train_out, train)
     print("\n=== TEST EXT ===")
-    _save_npz(test_out, X_te, y_te, r_te)
+    _save_npz(test_out, test)
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(

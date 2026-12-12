@@ -1,0 +1,34 @@
+{
+  "seed": 42,
+  "cv_folds": 5,
+  "cv_group_key": "patient_group",
+  "train": {
+    "path": "data\\processed\\dataset_train_split_v2.npz",
+    "sha256": "a3d0ea76ff174dfe1ef4497b0c3de475f6cc2c0f880f746f7c09d16113795c04",
+    "n_windows": 47287,
+    "n_record_ids": 45,
+    "n_patient_groups": 40,
+    "class_counts": {
+      "0": 24826,
+      "1": 12262,
+      "2": 10199
+    }
+  },
+  "test": {
+    "path": "data\\processed\\dataset_test_split_v2.npz",
+    "sha256": "b8889780cd90b87b3e948bc12434aba7793ac7d4422aacc93a2c80f48316ec79",
+    "n_windows": 29078,
+    "n_record_ids": 26,
+    "n_patient_groups": 26,
+    "class_counts": {
+      "0": 15210,
+      "1": 8246,
+      "2": 5622
+    }
+  },
+  "patient_group_overlap": [],
+  "split_config": {
+    "path": "splits\\split_v2.json",
+    "sha256": "fceb07fc8115f5dec0e13cebe3a91a9e4744afb4e1fc399471e636f998ef553b"
+  }
+}
