@@ -1,0 +1,13 @@
+{
+  "duration_s": 600.0,
+  "produced": 18001,
+  "consumed": 12011,
+  "dropped": 5801,
+  "message_size_bytes": 1928,
+  "rss_min_bytes": 76058624,
+  "rss_max_bytes": 76324864,
+  "rss_last_bytes": 76324864,
+  "rss_min_mib": 72.53515625,
+  "rss_max_mib": 72.7890625,
+  "n_samples": 597
+}
