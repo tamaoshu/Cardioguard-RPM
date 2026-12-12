@@ -1,0 +1,20 @@
+{
+  "produced": 599,
+  "consumed": 306,
+  "dropped": 98,
+  "maxsize": 200,
+  "nominal_producer_hz": 20.0,
+  "consumer_hz_nominal": 10.0,
+  "duration_s_requested": 30.0,
+  "duration_s_wall": 30.50682710018009,
+  "effective_producer_hz": 19.966666666666665,
+  "effective_consumer_hz": 10.2,
+  "producer_lag_events": 0,
+  "consumer_lag_events": 0,
+  "latency_p50_ms": 100.9154999628663,
+  "latency_p95_ms": 6670.831024763174,
+  "latency_p99_ms": 6794.261615024879,
+  "latency_mean_ms": 2279.393952613806,
+  "n_latency_samples": 306,
+  "n_depth_samples": 599
+}
