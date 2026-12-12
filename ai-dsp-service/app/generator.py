@@ -45,7 +45,7 @@ PROFILE_GROUND_TRUTH: Final[dict[str, GroundTruthLabel]] = {
 
 PROFILE_RECORDS: Final[dict[str, int]] = {
     "normal": 100,
-    "arrhythmia": 201,
+    "arrhythmia": 232,  # test-side AF (split_v2); was 201 (train/DS1)
     "noise": 105,
 }
 

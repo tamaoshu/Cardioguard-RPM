@@ -36,7 +36,7 @@ DEFAULT_TELEMETRY_TOKEN: Final[str] = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
 
 PROFILE_RECORDS: Final[dict[str, int]] = {
     "normal": 100,
-    "arrhythmia": 201,
+    "arrhythmia": 232,  # test-side AF (split_v2); was 201 (train/DS1)
     "noise": 105,
 }
 
@@ -806,7 +806,7 @@ async def main_async(args: argparse.Namespace, stats: StreamStats) -> None:
             raise ValueError(
                 f"--record-id {args.record_id} is not one of "
                 f"{sorted(PROFILE_RECORDS.values())}; "
-                "dynamic control requires preloaded profiles 100/201/105"
+                "dynamic control requires preloaded profiles 100/232/105"
             )
 
     records = preload_all_profiles(args.raw_dir)
