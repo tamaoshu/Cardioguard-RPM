@@ -309,3 +309,49 @@
   подавати FA/год як клінічну частоту; не вигадувати end-to-end затримку;
   зазначити, що робоча точка за правилом ≥0.90 на OOF не існує.
 - За бажанням окремо: узгодити прод-пороги з FINAL_CONFIG 0.10/0.70.
+
+## Сесія 5 / Етапи 5–6 — продуктивність і дефекти коду
+
+Статус: **ЗРОБЛЕНО**
+
+### Етап 5 — продуктивність
+
+- Backpressure з absolute-rate pacing (`scripts/load_backpressure.py`):
+  - 60/20, 20 с: produced 1201 / consumed 411 / dropped 600;
+    effective Hz **60.050 / 20.550** (≥95% номіналу); latency p50/p95/p99
+    3328.53 / 3342.50 / 3541.04 мс.
+    Джерело: `results_new/perf/backpressure_60_20.md`.
+  - Ramp 10→30 / consumer 10 Гц, 30 с: effective **19.967 / 10.200** Гц;
+    drop 16.36%. Джерело: `backpressure_ramp_10_30.md`.
+- RSS ≥10 хв (`scripts/perf_rss_memory.py`): duration 600 с, message JSON
+  **1928 B**, RSS **72.54–72.79 MiB** (`message_size_bytes.json`,
+  `rss_over_time.csv`).
+- Latency microbench (warmup 50, runs 200, CPU): PyTorch mean **8.21** мс,
+  ONNX **3.20** мс; вузький симетричний розкид **не** підтверджено
+  (`latency_summary.md`).
+- k6 + Docker Compose: doctor NFR2 **PASS** (p95≪1000 мс;
+  `patients_list` p95≈17.7 мс; `auth_login` p95≈286 мс). SOAP create
+  окремо: `soap_report_duration_ms` p95≈168.8 с (бюджет сценарію 360 с).
+  Джерело: `results_new/perf/k6_table.md`.
+- RR cap: `PEAK_DISTANCE=33` → RR≥330 мс / HR≲182; на test NPZ
+  **34.38%** вікон з unconstrained HR>182. HR не вхід класифікатора.
+  Джерело: `results_new/perf/rr_cap_note.md`.
+
+### Етап 6 — дефекти
+
+- `SessionMetricsAggregator`: class counts лише на `_field=="hr_bpm"`
+  (раз на вікно). SOAP default **30** хв (clamp 5…1440); live step
+  `INFERENCE_STEP=100` = **1 с**. Артефакти: `results_new/soap/`.
+  Оригінальної Influx-сесії в репо немає (Q12).
+- Демо arrhythmia record **201→232** (test split_v2) у
+  `generator.py` / `sensor_emulator.py`.
+- JaCoCo: **BRANCH 86.96%** (260/299), LINE 97.4%; gate BRANCH≥0.80 у
+  `pom.xml`. `mvn -f core-service verify` → **135 tests**, BUILD SUCCESS.
+  Джерело: `results_new/coverage/SUMMARY.md`.
+
+### Артефакти
+
+- `results_new/perf/` (+ `README.md`)
+- `results_new/soap/`
+- `results_new/coverage/`
+

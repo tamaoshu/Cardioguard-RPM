@@ -50,6 +50,28 @@
 - Commit скрипта/правила: `09126fb`
 - Commit метрик/STATE: `81939ac`
 
+## Артефакти Сесії 5 (perf + defects)
+
+- Backpressure: `python scripts/load_backpressure.py` →
+  `results_new/perf/backpressure_60_20.*`, `backpressure_ramp_10_30.*`
+- RSS: `python scripts/perf_rss_memory.py --duration 600` →
+  `rss_over_time.*`, `message_size_bytes.json`
+- Latency: `python scripts/bench_inference_latency.py` →
+  `latency_*`, device=cpu, torch 2.11.0+cu128, onnxruntime 1.30.0,
+  `torch.get_num_threads()=24`
+- k6: `k6.exe v2.4.0`; Docker `29.9.3`; Compose `v5.7.0`
+  ```text
+  k6 run --summary-export results_new/perf/k6_doctor_api_summary.json load-tests/k6/scenarios/doctor_api.js
+  k6 run --summary-export results_new/perf/k6_soap_report_summary.json load-tests/k6/scenarios/soap_report.js
+  k6 run --summary-export results_new/perf/k6_auth_login_summary.json load-tests/k6/scenarios/auth_login_bench.js
+  python scripts/parse_k6_summary.py
+  ```
+- RR note: `python scripts/rr_cap_analysis.py`
+- Java verify: `mvn -f core-service verify` (JDK 21
+  `C:\Users\yozor\.jdks\ms-21.0.10`) → **135 passed**, BRANCH **86.96%**
+- Coverage dump: `results_new/coverage/`
+- Commit absolute-rate backpressure: `f23cc94`
+
 ## Платформа
 
 - ОС: Microsoft Windows 11 Pro, 10.0.26200, 64-bit
