@@ -1,0 +1,3 @@
+metric,mean,ci95_low,ci95_high,n_valid,n_skipped,bootstrap_samples,bootstrap_seed,n_patient_groups
+fa_per_hour_ratio_new_over_legacy,0.5525887922029986,0.3384254143646409,0.7258100616369959,1000,0,1000,20261212,26
+episode_sensitivity_diff_new_minus_legacy,-0.07502647171771566,-0.09625668449197866,-0.044939627704175755,1000,0,1000,20261212,26
