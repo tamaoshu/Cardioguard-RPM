@@ -1,10 +1,14 @@
 import { Client, type IMessage, type StompSubscription } from "@stomp/stompjs";
+import { getAccessToken } from "../api/http";
 
 export type StompHandler = (body: string) => void;
 
 function resolveWsUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}/ws`;
+  const token = getAccessToken();
+  const base = `${proto}//${window.location.host}/ws`;
+  if (!token) return base;
+  return `${base}?access_token=${encodeURIComponent(token)}`;
 }
 
 export class CardioStompClient {
