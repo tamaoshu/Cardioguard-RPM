@@ -6,6 +6,9 @@
 
 - Базовий commit до змін: `136921a093f1ba22df3cff626f88dbdcd948c17e`
 - Гілка: `fix/review-2026-12`
+- Commit аудиту legacy-розбиття: `9b8019d`
+- Commit аналізу чутливості: `0bdea21`
+- Commit реалізації split v2: `6e246c6`
 - Seed побудови ext_v3 та split v2: `42`
 
 ## Платформа
