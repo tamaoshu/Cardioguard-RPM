@@ -54,6 +54,7 @@ data/external/
 models/*.onnx
 models/*.pt
 models/*.pth
+results_new/ablation/runs/
 ai-dsp-service/models/*.onnx
 ai-dsp-service/models/*.pt
 ai-dsp-service/models/*.pth
