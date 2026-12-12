@@ -8,7 +8,8 @@ to OSS-supported **4.1.3**
 (https://api.spring.io/projects/spring-boot/generations/4.1.x,
 OSS until 2027-07-31).
 
-Branch: `chore/spring-boot-4.1` (not merged into `fix/review-2026-12`).
+Branch: `chore/spring-boot-4.1` — **merged** into `fix/review-2026-12`
+(fast-forward to `41bf175`).
 
 ## Result: **SUCCESS** on side branch
 
@@ -44,7 +45,5 @@ Initial resolve failed with missing managed version for
 
 ## Decision
 
-- **This branch** pins **4.1.3** and is verify-green.
-- **`fix/review-2026-12`** still on **3.3.5** until an explicit merge.
-- Merge when ready: review this branch, then merge into the review line
-  (or open PR). Docker image rebuild of `core-service` recommended after merge.
+- **`fix/review-2026-12`** pins **4.1.3** (merged from `chore/spring-boot-4.1`).
+- Rebuild Docker image for `core-service` before next compose smoke.

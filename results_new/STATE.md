@@ -403,8 +403,8 @@
 ### Версії / Spring Boot
 
 - Таблиця: `results_new/versions/versions.md` (офіційні URL).
-- Bump 3.3.5 → 4.1.3 на гілці `chore/spring-boot-4.1`: **SUCCESS**
-  (`mvn -f core-service verify` → 137 passed). Не змерджено в
-  `fix/review-2026-12` (там лишається **3.3.5**). Деталі:
+- Bump 3.3.5 → 4.1.3: **SUCCESS** на `chore/spring-boot-4.1`,
+  змерджено в `fix/review-2026-12` (fast-forward `41bf175`).
+  `mvn -f core-service verify` → 137 passed. Деталі:
   `results_new/versions/spring_boot_bump.md`.
 
