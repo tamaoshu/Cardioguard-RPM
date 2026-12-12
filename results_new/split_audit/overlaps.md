@@ -1,13 +1,13 @@
-# Аудит перетинів legacy ext_v3
+# Аудит перетинів розбиття
 
-Джерела чисел: `data/processed/dataset_train_ext_v3.npz`, `data/processed/dataset_test_ext_v3.npz`, каталоги `data/external/*/RECORDS` і наявні `.dat`.
+Джерела чисел: `C:/Users/yozor/Desktop/history/diploma/data/processed/dataset_train_ext_v3.npz`, `C:/Users/yozor/Desktop/history/diploma/data/processed/dataset_test_ext_v3.npz`, каталоги `data/external/*/RECORDS` і наявні `.dat`.
 
 ## Явні відповіді
 
 - Перетин `patient_group` між train і test: **ТАК** — `119, 201_202`.
-- NSTDB 118e* і MIT-BIH 118 по різні боки: **НІ** — обидва у train.
-- NSTDB 119e* і MIT-BIH 119 по різні боки: **ТАК** — MIT 119 у train, NSTDB 119e00/119e_6 у test.
-- 201 і 202 по різні боки: **ТАК** — 201 у train, 202 у test; відображення обох у `patient_group=201_202` виявляє витік.
+- NSTDB 118e* і MIT-BIH 118 по різні боки: **НІ** — MIT 118: train; NSTDB 118e*: train.
+- NSTDB 119e* і MIT-BIH 119 по різні боки: **ТАК** — MIT 119: train; NSTDB 119e*: test.
+- 201 і 202 по різні боки: **ТАК** — 201: train; 202: test; обидва мають `patient_group=201_202`.
 - Кардіостимулятори 102/104/107/217 виключено: **ТАК**; знайдено: `немає`.
 - `bw`/`em`/`ma` є самостійними ECG-record IDs у train/test: **НІ**.
 - `bw`/`em`/`ma` використовуються як джерело шуму для синтетичного mix в обох поділах: **ТАК**. Код викликає `mix_noise_onto_normal_windows` окремо для MIT train і test; змішані вікна зберігають MIT `record_id`.
@@ -28,4 +28,4 @@
 
 ## Валідація фінального протоколу
 
-Фінальний `06_patient_cv` не має одного фіксованого val. Він використовує 5-fold `StratifiedGroupKFold` на legacy train, де `groups=record_ids`. Точні списки `cv_train`/`cv_val` кожного фолду є у `records_by_split.csv`. Оскільки `record_ids` не кодують споріднені NSTDB/MIT та 201/202, така перевірка сама по собі не захищає від семантичного patient leakage.
+Протокол `06_patient_cv` не має одного фіксованого val. Він використовує 5-fold `StratifiedGroupKFold` на train. Для цього аудиту `groups=record_ids`. Точні списки `cv_train`/`cv_val` кожного фолду є у `records_by_split.csv`. Для legacy ext_v3 `record_ids` не кодували споріднені NSTDB/MIT та 201/202, тому така перевірка сама по собі не захищала від семантичного patient leakage. У split_v2 пов'язані записи заздалегідь розміщені на одному боці.

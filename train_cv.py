@@ -57,6 +57,7 @@ from train import (
     evaluate,
     export_onnx,
     load_npz_dataset,
+    patient_groups_from_record_ids,
     plot_confusion_matrix,
     plot_roc_curves,
     predict_with_thresholds,
@@ -190,10 +191,11 @@ def run_cv(args: argparse.Namespace) -> None:
 
     X_all, y_all, record_ids = load_npz_dataset(args.train_npz)
     X_test, y_test, _ = load_npz_dataset(args.test_npz)
+    patient_groups = patient_groups_from_record_ids(record_ids)
     logger.info(
         "Train: %d windows, %d patients | Test: %d windows (held out, used once at the end)",
         X_all.shape[0],
-        np.unique(record_ids).size,
+        np.unique(patient_groups).size,
         X_test.shape[0],
     )
 
@@ -203,18 +205,20 @@ def run_cv(args: argparse.Namespace) -> None:
     fold_true: list[np.ndarray] = []
     fold_probs: list[list[np.ndarray]] = []
     for fold, (tr_idx, va_idx) in enumerate(
-        splitter.split(X_all, y_all, groups=record_ids), start=1
+        splitter.split(X_all, y_all, groups=patient_groups), start=1
     ):
-        assert not set(record_ids[tr_idx]) & set(record_ids[va_idx]), "patient leakage"
+        assert not set(patient_groups[tr_idx]) & set(
+            patient_groups[va_idx]
+        ), "patient leakage"
         logger.info(
             "=== Fold %d/%d | train %d win (%d patients) | val %d win (%d patients) | "
             "val class counts=%s ===",
             fold,
             args.folds,
             tr_idx.size,
-            np.unique(record_ids[tr_idx]).size,
+            np.unique(patient_groups[tr_idx]).size,
             va_idx.size,
-            np.unique(record_ids[va_idx]).size,
+            np.unique(patient_groups[va_idx]).size,
             np.bincount(y_all[va_idx], minlength=NUM_CLASSES).tolist(),
         )
         _, y_true, probs = fit(
@@ -291,7 +295,7 @@ def run_cv(args: argparse.Namespace) -> None:
 
     # ---- final model on ALL training patients, stopped at the chosen epoch ----------
     logger.info("=== Final model on all %d training patients (stop at epoch %d) ===",
-                np.unique(record_ids).size, best_epoch)
+                np.unique(patient_groups).size, best_epoch)
     final_model, _, _ = fit(
         X_all, y_all, args, device, seed=args.seed, stop_epoch=best_epoch
     )
@@ -374,8 +378,16 @@ def run_cv(args: argparse.Namespace) -> None:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Patient-grouped CV training for CardioClassifier.")
-    p.add_argument("--train-npz", type=Path, default=Path("data/processed/dataset_train_ext_v3.npz"))
-    p.add_argument("--test-npz", type=Path, default=Path("data/processed/dataset_test_ext_v3.npz"))
+    p.add_argument(
+        "--train-npz",
+        type=Path,
+        default=Path("data/processed/dataset_train_split_v2.npz"),
+    )
+    p.add_argument(
+        "--test-npz",
+        type=Path,
+        default=Path("data/processed/dataset_test_split_v2.npz"),
+    )
     p.add_argument("--folds", type=int, default=5)
     p.add_argument("--epochs", type=int, default=20)
     p.add_argument("--batch-size", type=int, default=64)

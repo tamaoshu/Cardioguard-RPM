@@ -1,0 +1,33 @@
+{
+  "seed": 42,
+  "cv_folds": 5,
+  "cv_group_key": "record_ids",
+  "train": {
+    "path": "C:\\Users\\yozor\\Desktop\\history\\diploma\\data\\processed\\dataset_train_ext_v3.npz",
+    "sha256": "f4ac0a8030fc8a479850983c4719d8b87f8a82370d2af1662307e5991626f276",
+    "n_windows": 44312,
+    "n_record_ids": 42,
+    "n_patient_groups": 40,
+    "class_counts": {
+      "0": 24323,
+      "1": 11811,
+      "2": 8178
+    }
+  },
+  "test": {
+    "path": "C:\\Users\\yozor\\Desktop\\history\\diploma\\data\\processed\\dataset_test_ext_v3.npz",
+    "sha256": "9a9b917034123d4eb7f1aa0be5bb23555ba8f26088a0fa1bb75e8f54c87643ec",
+    "n_windows": 32053,
+    "n_record_ids": 29,
+    "n_patient_groups": 28,
+    "class_counts": {
+      "0": 15713,
+      "1": 8697,
+      "2": 7643
+    }
+  },
+  "patient_group_overlap": [
+    "119",
+    "201_202"
+  ]
+}

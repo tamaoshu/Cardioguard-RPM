@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import re
 from pathlib import Path
@@ -8,7 +9,6 @@ from typing import Final
 
 import numpy as np
 from scipy.signal import resample_poly, sosfiltfilt
-from sklearn.model_selection import GroupShuffleSplit
 
 _REPO_ROOT: Final[Path] = Path(__file__).resolve().parent
 
@@ -20,8 +20,13 @@ logger = logging.getLogger(__name__)
 DEFAULT_RAW_DIR: Final[Path] = _REPO_ROOT / "data" / "raw"
 DEFAULT_NSTDB_DIR: Final[Path] = _REPO_ROOT / "data" / "external" / "nstdb"
 DEFAULT_AFDB_DIR: Final[Path] = _REPO_ROOT / "data" / "external" / "afdb"
-DEFAULT_TRAIN_OUT: Final[Path] = _REPO_ROOT / "data" / "processed" / "dataset_train_ext_v3.npz"
-DEFAULT_TEST_OUT: Final[Path] = _REPO_ROOT / "data" / "processed" / "dataset_test_ext_v3.npz"
+DEFAULT_SPLIT_CONFIG: Final[Path] = _REPO_ROOT / "splits" / "split_v2.json"
+DEFAULT_TRAIN_OUT: Final[Path] = (
+    _REPO_ROOT / "data" / "processed" / "dataset_train_split_v2.npz"
+)
+DEFAULT_TEST_OUT: Final[Path] = (
+    _REPO_ROOT / "data" / "processed" / "dataset_test_split_v2.npz"
+)
 
 AFDB_SKIP: Final[frozenset[str]] = frozenset({"00735", "03665"})
 AFDB_FS: Final[int] = 250
@@ -63,6 +68,39 @@ AFDB_OTHER_ARRHYTHMIA: Final[frozenset[str]] = frozenset(
         "(J",
     }
 )
+
+
+def load_split_config(path: Path) -> dict[str, dict[str, set[str]] | int]:
+    """Load and validate source-qualified record membership from split_v2."""
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if int(payload.get("version", -1)) != 2:
+        raise ValueError(f"Expected split version 2 in {path}")
+    seed = int(payload.get("seed", -1))
+    if seed != SEED:
+        raise ValueError(
+            f"Split seed {seed} differs from dataset builder seed {SEED}; "
+            "make seed propagation explicit before changing it"
+        )
+
+    def parse_side(key: str) -> dict[str, set[str]]:
+        parsed = {"MIT-BIH": set(), "AFDB": set(), "NSTDB": set()}
+        for value in payload.get(key, []):
+            source, separator, name = str(value).partition(":")
+            if not separator or source not in parsed or not name:
+                raise ValueError(f"Invalid source-qualified record {value!r} in {key}")
+            parsed[source].add(name)
+        return parsed
+
+    train = parse_side("train_record_ids")
+    test = parse_side("test_record_ids")
+    overlap = {
+        f"{source}:{name}"
+        for source in train
+        for name in train[source] & test[source]
+    }
+    if overlap:
+        raise ValueError(f"Record IDs occur in both split sides: {sorted(overlap)}")
+    return {"seed": seed, "train": train, "test": test}
 
 def _parse_nstdb_snr(record_name: str) -> int | None:
     match = re.fullmatch(r"(118|119)e(_?\d+)", record_name)
@@ -251,15 +289,19 @@ def _afdb_aux_to_label(aux: str) -> int | None:
 
 def process_mitbih_subset(
     raw_dir: Path,
-    subset: str,
+    record_ids: set[int],
     sos: np.ndarray,
+    split_name: str,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     available = pp.discover_record_ids(raw_dir)
-    record_ids = pp.select_record_ids(available, subset=subset)
+    selected = sorted(set(available) & record_ids - pp.PACEMAKER_RECORDS)
+    missing = sorted(record_ids - set(available))
+    if missing:
+        raise FileNotFoundError(f"MIT-BIH {split_name} records missing: {missing}")
     X_parts: list[np.ndarray] = []
     y_parts: list[np.ndarray] = []
     rid_parts: list[np.ndarray] = []
-    for rid in record_ids:
+    for rid in selected:
         result = pp.process_record(rid, raw_dir, sos=sos)
         if result is None:
             continue
@@ -272,11 +314,11 @@ def process_mitbih_subset(
         logger.info(
             "MIT-BIH %d [%s]: %d windows",
             rid,
-            subset,
+            split_name,
             y_rec.size,
         )
     if not X_parts:
-        raise RuntimeError(f"No MIT-BIH windows for subset={subset}")
+        raise RuntimeError(f"No MIT-BIH windows for split={split_name}")
     return (
         np.concatenate(X_parts, axis=0),
         np.concatenate(y_parts, axis=0),
@@ -286,6 +328,8 @@ def process_mitbih_subset(
 def process_nstdb(
     nstdb_dir: Path,
     sos: np.ndarray,
+    train_names: set[str],
+    test_names: set[str],
 ) -> tuple[
     tuple[np.ndarray, np.ndarray, np.ndarray],
     tuple[np.ndarray, np.ndarray, np.ndarray],
@@ -329,14 +373,16 @@ def process_nstdb(
         rid = _nstdb_record_id(name, snr)
         rids = np.full(y_rec.shape[0], rid, dtype=np.int32)
         logger.info("NSTDB %s SNR=%d → %d Noise windows (id=%d)", name, snr, y_rec.size, rid)
-        if name.startswith("118"):
+        if name in train_names:
             train_X.append(X_rec)
             train_y.append(y_rec)
             train_r.append(rids)
-        else:
+        elif name in test_names:
             test_X.append(X_rec)
             test_y.append(y_rec)
             test_r.append(rids)
+        else:
+            raise ValueError(f"NSTDB record {name} has no split_v2 assignment")
 
     def _cat(
         xs: list[np.ndarray], ys: list[np.ndarray], rs: list[np.ndarray]
@@ -395,6 +441,8 @@ def _build_afdb_timeline(
 def process_afdb(
     afdb_dir: Path,
     sos: np.ndarray,
+    train_names: set[str],
+    test_names: set[str],
 ) -> tuple[
     tuple[np.ndarray, np.ndarray, np.ndarray],
     tuple[np.ndarray, np.ndarray, np.ndarray],
@@ -408,7 +456,7 @@ def process_afdb(
         if line.strip() and not line.startswith("#")
     ]
 
-    per_record: list[tuple[int, np.ndarray, np.ndarray]] = []
+    per_record: list[tuple[str, int, np.ndarray, np.ndarray]] = []
 
     for name in names:
         if name in AFDB_SKIP:
@@ -480,34 +528,39 @@ def process_afdb(
             int(np.sum(y_rec == pp.LABEL_AFIB)),
             int(np.sum(y_rec == pp.LABEL_NOISE)),
         )
-        per_record.append((rid, X_rec, y_rec))
+        per_record.append((name, rid, X_rec, y_rec))
 
     if len(per_record) < 2:
         raise RuntimeError(f"Need >=2 AFDB records with windows, got {len(per_record)}")
 
-    groups = np.asarray([rid for rid, _, _ in per_record], dtype=np.int32)
-    dummy = np.arange(len(per_record))
-    splitter = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=SEED)
-    train_idx, test_idx = next(splitter.split(dummy, groups=groups))
+    produced_names = {name for name, _, _, _ in per_record}
+    expected_names = train_names | test_names
+    missing = sorted(expected_names - produced_names)
+    unexpected = sorted(produced_names - expected_names)
+    if missing or unexpected:
+        raise RuntimeError(
+            f"AFDB split/data mismatch: missing={missing}, unexpected={unexpected}"
+        )
 
-    def _gather(indices: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def _gather(selected_names: set[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         xs: list[np.ndarray] = []
         ys: list[np.ndarray] = []
         rs: list[np.ndarray] = []
-        for i in indices:
-            rid, X_rec, y_rec = per_record[int(i)]
+        for name, rid, X_rec, y_rec in per_record:
+            if name not in selected_names:
+                continue
             xs.append(X_rec)
             ys.append(y_rec)
             rs.append(np.full(y_rec.shape[0], rid, dtype=np.int32))
         return np.concatenate(xs), np.concatenate(ys), np.concatenate(rs)
 
-    train = _gather(train_idx)
-    test = _gather(test_idx)
+    train = _gather(train_names)
+    test = _gather(test_names)
     logger.info(
         "AFDB split: train records=%d windows=%d | test records=%d windows=%d",
-        len(train_idx),
+        len(train_names),
         train[0].shape[0],
-        len(test_idx),
+        len(test_names),
         test[0].shape[0],
     )
     return train, test
@@ -537,19 +590,41 @@ def build_extended_datasets(
     raw_dir: Path,
     nstdb_dir: Path,
     afdb_dir: Path,
+    split_config: Path,
     train_out: Path,
     test_out: Path,
 ) -> None:
+    split = load_split_config(split_config)
+    train_records = split["train"]
+    test_records = split["test"]
+    assert isinstance(train_records, dict)
+    assert isinstance(test_records, dict)
+
     sos = design_bandpass_sos(
         fs=pp.FS_TARGET, order=pp.FILTER_ORDER, f_low=pp.F_LOW, f_high=pp.F_HIGH
     )
 
-    logger.info("=== MIT-BIH AAMI ===")
-    mit_train = process_mitbih_subset(raw_dir, "aami_train", sos)
-    mit_test = process_mitbih_subset(raw_dir, "aami_test", sos)
+    logger.info("=== MIT-BIH split_v2 ===")
+    mit_train = process_mitbih_subset(
+        raw_dir,
+        {int(x) for x in train_records["MIT-BIH"]},
+        sos,
+        "train",
+    )
+    mit_test = process_mitbih_subset(
+        raw_dir,
+        {int(x) for x in test_records["MIT-BIH"]},
+        sos,
+        "test",
+    )
 
     logger.info("=== NSTDB ECG records ===")
-    nst_train, nst_test = process_nstdb(nstdb_dir, sos)
+    nst_train, nst_test = process_nstdb(
+        nstdb_dir,
+        sos,
+        train_records["NSTDB"],
+        test_records["NSTDB"],
+    )
 
     logger.info("=== NSTDB noise tracks (bw/em/ma) mix ===")
     tracks = load_nstdb_noise_tracks(nstdb_dir)
@@ -591,7 +666,12 @@ def build_extended_datasets(
     )
 
     logger.info("=== AFDB ===")
-    af_train, af_test = process_afdb(afdb_dir, sos)
+    af_train, af_test = process_afdb(
+        afdb_dir,
+        sos,
+        train_records["AFDB"],
+        test_records["AFDB"],
+    )
 
     X_tr, y_tr, r_tr = _merge([mit_train, nst_train, af_train, mix_train, mild_train])
     X_te, y_te, r_te = _merge([mit_test, nst_test, af_test, mix_test, mild_test])
@@ -614,6 +694,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR)
     parser.add_argument("--nstdb-dir", type=Path, default=DEFAULT_NSTDB_DIR)
     parser.add_argument("--afdb-dir", type=Path, default=DEFAULT_AFDB_DIR)
+    parser.add_argument("--split-config", type=Path, default=DEFAULT_SPLIT_CONFIG)
     parser.add_argument("--train-out", type=Path, default=DEFAULT_TRAIN_OUT)
     parser.add_argument("--test-out", type=Path, default=DEFAULT_TEST_OUT)
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -630,6 +711,7 @@ def main(argv: list[str] | None = None) -> None:
         raw_dir=args.raw_dir,
         nstdb_dir=args.nstdb_dir,
         afdb_dir=args.afdb_dir,
+        split_config=args.split_config,
         train_out=args.train_out,
         test_out=args.test_out,
     )

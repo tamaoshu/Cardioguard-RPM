@@ -280,6 +280,7 @@ def group_train_val_split(
         y_train: (N_train, ) - тренувальні мітки класів
 
     """
+    patient_groups = patient_groups_from_record_ids(record_ids)
     overall = np.bincount(y, minlength=NUM_CLASSES).astype(np.float64)
     overall /= overall.sum()
 
@@ -289,12 +290,12 @@ def group_train_val_split(
         splitter = GroupShuffleSplit(
             n_splits=1, test_size=test_size, random_state=random_state + trial
         )
-        train_idx, val_idx = next(splitter.split(X, y, groups=record_ids))
+        train_idx, val_idx = next(splitter.split(X, y, groups=patient_groups))
         val_counts = np.bincount(y[val_idx], minlength=NUM_CLASSES).astype(np.float64)
         val_dist = val_counts / max(val_counts.sum(), 1.0)
         dist = float(np.abs(val_dist - overall).sum())
         patients_ok = all(
-            np.unique(record_ids[val_idx][y[val_idx] == c]).size
+            np.unique(patient_groups[val_idx][y[val_idx] == c]).size
             >= SPLIT_MIN_PATIENTS_PER_CLASS
             for c in range(NUM_CLASSES)
         )
@@ -310,14 +311,23 @@ def group_train_val_split(
         "Group split: train windows=%d (patients=%d) | val windows=%d (patients=%d) | "
         "val class dist=%s vs overall=%s | min-patients-per-class rule %s",
         train_idx.size,
-        np.unique(record_ids[train_idx]).size,
+        np.unique(patient_groups[train_idx]).size,
         val_idx.size,
-        np.unique(record_ids[val_idx]).size,
+        np.unique(patient_groups[val_idx]).size,
         np.round(np.bincount(y[val_idx], minlength=NUM_CLASSES) / val_idx.size, 3),
         np.round(overall, 3),
         "met" if best_valid else "NOT met",
     )
     return X[train_idx], y[train_idx], X[val_idx], y[val_idx]
+
+
+def patient_groups_from_record_ids(record_ids: np.ndarray) -> np.ndarray:
+    """Map persisted record IDs to leakage-safe patient group IDs."""
+    groups = np.asarray(record_ids, dtype=np.int64).copy()
+    nstdb_mask = groups >= 20_000_000
+    groups[nstdb_mask] = (groups[nstdb_mask] - 20_000_000) // 100
+    groups[np.isin(groups, [201, 202])] = 201
+    return groups
 
 
 class WeightEMA:
@@ -852,13 +862,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--train-npz",
         type=Path,
-        default=Path("data/processed/dataset_train.npz"),
+        default=Path("data/processed/dataset_train_split_v2.npz"),
         help="Training NPZ path",
     )
     parser.add_argument(
         "--test-npz",
         type=Path,
-        default=Path("data/processed/dataset_test.npz"),
+        default=Path("data/processed/dataset_test_split_v2.npz"),
         help="Held-out test NPZ path",
     )
     parser.add_argument("--epochs", type=int, default=40)
