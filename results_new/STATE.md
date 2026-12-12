@@ -355,3 +355,41 @@
 - `results_new/soap/`
 - `results_new/coverage/`
 
+## Сесія 6 / Етап 7 — безпека й мережа (P1)
+
+Статус: **ЗРОБЛЕНО**
+
+### Мережа
+
+- As-is порти: `results_new/security/ports.md` (5432/8086/19092/11434/8081/8080
+  були на хості).
+- Default compose: внутрішні порти **не** публікуються; лише
+  `frontend-client` `${FRONTEND_PORT:-80}:80`. Override:
+  `docker-compose.dev.yml`.
+- 443 не піднімався (немає сертифікатів) — Q13 / `limitations.md`.
+
+### Telemetry ingest
+
+- UUID path без міграції + обов’язкові `exp`/`sig` HMAC
+  (`TELEMETRY_WS_SECRET`). Тести foreign/expired/missing.
+- Документ: `results_new/security/telemetry_token.md`.
+
+### Doctor STOMP `/ws`
+
+- Прибрано `permitAll` для `/ws/**`; фронт додає `access_token`.
+- Nginx без `auth_request` — `results_new/security/ws_auth.md`.
+
+### IDOR / TLS docs
+
+- SOAP/PDF foreign-doctor 403 IT; ACL = `loadOwned` (`idor.md`).
+- JDBC без `sslmode`; pgcrypto key як bind-param (`db_tls_pii.md`).
+
+### Тести
+
+- `mvn -f core-service verify` → **137 passed**, BUILD SUCCESS.
+- ai-dsp pytest для HMAC зелений.
+
+## Сесія 6 / Етап 8 — фільтр і версії (P2)
+
+Див. оновлення нижче після budget-gated виконання.
+

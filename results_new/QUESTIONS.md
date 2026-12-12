@@ -110,3 +110,22 @@ layout multi-field Flux CSV фікстурою, виправити підрах�
 на `hr_bpm`, і згенерувати виправлений SOAP з template на
 `results_new/soap/metrics_corrected.json`. Live k6 SOAP прогнано окремо
 (піднятий compose), але не як байтове відтворення тієї історичної сесії.
+
+## Q13. Edge TLS 443 і JDBC sslmode
+
+Сертифікатів для Nginx 443 у репо немає; default compose публікує лише
+`frontend-client:80`. Postgres у stand без TLS — `sslmode=require` зламав би
+демо. Безпечне рішення Сесії 6: залишити HTTP:80 + JDBC без SSL на
+`backend-secure-net`, задокументувати в `results_new/security/limitations.md`.
+
+## Q14. Emulator / внутрішні порти
+
+Після hardening ai-dsp не слухає на хості. `sensor_emulator.py` з
+`127.0.0.1:8081` потребує `docker-compose.dev.yml`. Демо UI йде через Nginx:80
+і Kafka control path без host:8081.
+
+## Q15. Ingest HMAC vs наявність пацієнта
+
+HMAC+TTL прив’язує UUID у підписі до секрету, але ai-dsp не перевіряє рядок
+у Postgres. Повна перевірка ownership на edge потребувала б виклику core або
+спільного store — відкладено.
