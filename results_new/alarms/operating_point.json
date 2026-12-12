@@ -1,0 +1,10 @@
+{
+  "selected": false,
+  "constraint_met": false,
+  "reason": "No OOF/all point reached episode sensitivity >= 0.90",
+  "diagnostic_theta": 0.5,
+  "diagnostic_k": 1,
+  "diagnostic_sqi_mode": "none",
+  "diagnostic_episode_sensitivity": 0.7464788732394366,
+  "diagnostic_false_alerts_per_hour": 217.35360669951572
+}

@@ -237,3 +237,75 @@
 - Сесія 4: стрімінговий ризик-автомат / θ_pat з `FINAL_CONFIG` і
   `SQI_MODE=pre_filter_ksqi`.
 - У тексті записки прибрати твердження про відсікання 1088 через SQI<0.45.
+
+## Сесія 4 / Етап 4 — чесні метрики тривог (P0)
+
+Статус: **ЗРОБЛЕНО**
+
+### Факти (Крок 0)
+
+- Крок вікна в коді: **2 с** (`preprocess_data.STEP_SEC`), вікно 10 с.
+  Структурна мін. затримка: `10+(K−1)·2` с. Джерело:
+  `results_new/alarms/facts.md`.
+- Після збереження тривоги `AlertService` скидає лічильник і одразу знову
+  приймає CRITICAL; `acknowledge()` не зупиняє автомат. **Refractory /
+  дедуплікації немає.** Джерело: `facts.md`,
+  `core-service/.../AlertService.java`.
+
+### Виправлення автомата (Крок 1)
+
+- Явний пріоритет: UNRELIABLE → Noise-veto → NORMAL → PRE_ALERT → CRITICAL;
+  клас `NOISE` не може дати CRITICAL.
+- Мінімум θ_pat=0.35: слайдер UI, `PatientService.normalizeThreshold`,
+  SQL CHECK, OpenAPI `minimum: 0.35`.
+- Java: `mvn -f core-service test` (JDK 21) → **105 passed**, 0 failures;
+  лог `results_new/alarms/mvn_test.txt`.
+- Root pytest після змін скрипта: **28 passed** (`tests/`).
+
+### Офлайн-повтор і сітка (Кроки 2–3)
+
+- Вхід: `results_new/sqi/windows_{oof,test}.parquet` + alignment kSQI;
+  вирівняно з `.../no_attention/seed_42/{oof,test}_predictions.parquet`
+  (test n=29 078).
+- Правило вибору записано **до** тесту:
+  `results_new/alarms/selection_rule.md`.
+- Сітка: θ∈{0.5,0.6,0.7,0.8}, K∈{1,2,3}, SQI∈{none, pre_filter_ksqi};
+  `source` ∈ {all, AFDB, MIT-BIH}. Повний CSV:
+  `results_new/alarms/alarm_metrics.csv` (144 рядки).
+
+### Робоча точка
+
+- **Не обрана.** Жодна OOF/`all` точка не досягла чутливості епізодів ≥ 0.90.
+  Правило не послаблювалось. Джерело:
+  `results_new/alarms/operating_point.json`.
+- Діагностика (макс. OOF sens → мін. FA/год → менше K):
+  **θ=0.5, K=1, SQI=none**.
+  - OOF/all: sens `0.7465`, FA/год `217.35`, latency median/p90 `10/12` с
+    (епізодів 568, виявлено 424).
+  - Test/all (звіт): sens `0.8962`, FA/год `67.16`, latency `10/12` с.
+  - OOF/AFDB: sens `1.0000`, FA/год `447.82`.
+  - Test/AFDB: sens `1.0000`, FA/год `137.97`.
+  Джерело рядків: `alarm_metrics.csv`.
+
+### Ухвалені рішення
+
+- Офлайн Noise-veto за FINAL_CONFIG 0.10/0.70; прод лишається 0.50/0.50
+  (`QUESTIONS.md` Q8).
+- Refractory не додавався; дедуплікація — чесне обмеження (Q11).
+- Епізоди = максимальні серії `y_true=Arrhythmia` (мітка вікна при частці
+  ≥0.05); анотації ритму не читались.
+- Вибір точки лише на OOF/`all`; AFDB/MIT-BIH лише звіт.
+
+### Артефакти
+
+- `results_new/alarms/{facts,selection_rule,README}.md`
+- `alarm_metrics.csv`, `latency.csv`, `operating_point.json`
+- `sens_vs_false_per_hour.png`, `latency_hist.png`
+- `mvn_test.txt`, `eval.log`
+
+### Що лишилось
+
+- У тексті записки: крок 2 с (не 1 с); прибрати «відсікання 1088»; не
+  подавати FA/год як клінічну частоту; не вигадувати end-to-end затримку;
+  зазначити, що робоча точка за правилом ≥0.90 на OOF не існує.
+- За бажанням окремо: узгодити прод-пороги з FINAL_CONFIG 0.10/0.70.

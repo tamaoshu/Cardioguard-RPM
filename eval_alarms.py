@@ -638,18 +638,49 @@ def write_readme(
                 ]
             )
     else:
+        th = operating.get("diagnostic_theta")
+        kk = operating.get("diagnostic_k")
+        sm = operating.get("diagnostic_sqi_mode")
         lines.extend(
             [
                 "## Робоча точка не обрана",
                 "",
-                f"Обмеження чутливості ≥ 0.90 на OOF/all не виконане. "
-                f"Діагностика: θ=`{operating.get('diagnostic_theta')}`, "
-                f"K=`{operating.get('diagnostic_k')}`, "
-                f"SQI=`{operating.get('diagnostic_sqi_mode')}`, "
-                f"sens=`{operating.get('diagnostic_episode_sensitivity')}`.",
+                "Обмеження чутливості ≥ 0.90 на OOF/all не виконане; правило не",
+                "послаблювалось. Діагностична точка (макс. OOF чутливість → мін.",
+                f"FA/год → менше K): θ=`{th}`, K=`{kk}`, SQI=`{sm}`, "
+                f"OOF sens=`{operating.get('diagnostic_episode_sensitivity')}`, "
+                f"OOF FA/год=`{operating.get('diagnostic_false_alerts_per_hour')}`.",
                 "",
             ]
         )
+        # Report diagnostic metrics for transparency (not a selected point).
+        for split in ("oof", "test"):
+            for source in ("all", "AFDB"):
+                hit = metrics.loc[
+                    (metrics["split"] == split)
+                    & (metrics["source"] == source)
+                    & (metrics["theta"] == th)
+                    & (metrics["k"] == kk)
+                    & (metrics["sqi_mode"] == sm)
+                ]
+                if hit.empty:
+                    continue
+                x = hit.iloc[0]
+                title = (
+                    f"### Діагностика {split} / {source}"
+                    + (" (епізоди фібриляції)" if source == "AFDB" else "")
+                )
+                lines.extend(
+                    [
+                        title,
+                        "",
+                        f"- чутливість = `{float(x['episode_sensitivity']):.4f}`",
+                        f"- хибні/год = `{float(x['false_alerts_per_hour']):.4f}`",
+                        f"- затримка median/p90 = `{float(x['latency_median_sec']):.2f}` / "
+                        f"`{float(x['latency_p90_sec']):.2f}` с",
+                        "",
+                    ]
+                )
 
     lines.extend(
         [

@@ -37,6 +37,18 @@
 - Рішення: `results_new/sqi/decision.json` → Session 4 `SQI_MODE=pre_filter_ksqi`
 - kSQI Youden (OOF only): `1.9936138513636577`
 
+## Артефакти Сесії 4 (alarms)
+
+- Команда: `python eval_alarms.py --out-dir results_new/alarms`
+- Правило вибору (до тесту): `results_new/alarms/selection_rule.md`
+- Результати: `results_new/alarms/alarm_metrics.csv`, `operating_point.json`
+- Java тести: `mvn -f core-service test` (JDK 21
+  `C:\Users\yozor\.jdks\ms-21.0.10`); лог
+  `results_new/alarms/mvn_test.txt` → **105 passed**
+- Commit фактів: `5588d11`
+- Commit автомата: `26a6c38`
+- Commit скрипта/правила: `09126fb`
+
 ## Платформа
 
 - ОС: Microsoft Windows 11 Pro, 10.0.26200, 64-bit
