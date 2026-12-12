@@ -9,8 +9,6 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
-    ports:
-      - "5432:5432"
     networks:
       - backend-secure-net
     healthcheck:
@@ -32,8 +30,6 @@ services:
       DOCKER_INFLUXDB_INIT_RETENTION: ${INFLUXDB_RETENTION:-7d}
     volumes:
       - influx_data:/var/lib/influxdb2
-    ports:
-      - "8086:8086"
     networks:
       - backend-secure-net
     healthcheck:
@@ -61,10 +57,6 @@ services:
       - --schema-registry-addr=internal://0.0.0.0:8081,external://0.0.0.0:18081
       - --rpc-addr=redpanda:33145
       - --advertise-rpc-addr=redpanda:33145
-    ports:
-      - "19092:19092"
-      - "18082:18082"
-      - "18081:18081"
     volumes:
       - redpanda_data:/var/lib/redpanda/data
     networks:
@@ -93,8 +85,6 @@ services:
     container_name: cardioguard-ollama
     volumes:
       - ollama_data:/root/.ollama
-    ports:
-      - "${OLLAMA_PORT:-11434}:11434"
     networks:
       - backend-secure-net
     healthcheck:
@@ -139,7 +129,8 @@ services:
       DATA_RAW_DIR: /data/raw
       AUTO_START_GENERATOR: "true"
       MAX_SESSIONS: ${MAX_SESSIONS:-16}
-
+      TELEMETRY_WS_SECRET: ${TELEMETRY_WS_SECRET:-cardioguard-telemetry-ws-dev-secret}
+      TELEMETRY_WS_TTL_SEC: ${TELEMETRY_WS_TTL_SEC:-3600}
       OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:14b}
       LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-300}
@@ -147,8 +138,6 @@ services:
     volumes:
       - ./data:/data:ro
       - ./ai-dsp-service/models:/app/models:ro
-    ports:
-      - "${AI_DSP_PORT:-8081}:8081"
     depends_on:
       redpanda-init:
         condition: service_completed_successfully
@@ -180,8 +169,9 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-redpanda:9092}
       PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:-change-me-aes-256-key}
       JWT_SECRET: ${JWT_SECRET:-cardioguard-dev-jwt-secret-change-me-32bytes-min}
+      TELEMETRY_WS_SECRET: ${TELEMETRY_WS_SECRET:-cardioguard-telemetry-ws-dev-secret}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000,http://localhost,http://127.0.0.1,http://localhost:80,http://127.0.0.1:80}
       AI_DSP_BASE_URL: http://ai-dsp-service:8081
       AI_DSP_TIMEOUT_MS: ${AI_DSP_TIMEOUT_MS:-320000}
       INFLUXDB_URL: ${INFLUXDB_URL:-http://influxdb:8086}
@@ -189,8 +179,6 @@ services:
       INFLUXDB_ORG: ${INFLUXDB_ORG:-zhytomyr_polytechnic}
       INFLUXDB_BUCKET: ${INFLUXDB_BUCKET:-biometrics_ts}
       SOAP_SESSION_MINUTES: ${SOAP_SESSION_MINUTES:-30}
-    ports:
-      - "${CORE_SERVICE_PORT:-8080}:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -214,7 +202,7 @@ services:
       dockerfile: Dockerfile
     container_name: cardioguard-frontend
     ports:
-      - "${FRONTEND_PORT:-3000}:80"
+      - "${FRONTEND_PORT:-80}:80"
     depends_on:
       core-service:
         condition: service_healthy

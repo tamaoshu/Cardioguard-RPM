@@ -1,0 +1,28 @@
+# Dev override: republish internal ports for Vite / k6 / sensor_emulator from the host.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+services:
+  postgres:
+    ports:
+      - "5432:5432"
+
+  influxdb:
+    ports:
+      - "8086:8086"
+
+  redpanda:
+    ports:
+      - "19092:19092"
+      - "18082:18082"
+      - "18081:18081"
+
+  ollama:
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"
+
+  ai-dsp-service:
+    ports:
+      - "${AI_DSP_PORT:-8081}:8081"
+
+  core-service:
+    ports:
+      - "${CORE_SERVICE_PORT:-8080}:8080"
