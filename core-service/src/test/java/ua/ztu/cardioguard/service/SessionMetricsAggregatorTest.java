@@ -198,7 +198,7 @@ class SessionMetricsAggregatorTest {
     @Test
     void aggregate_fallsBackWhenInfluxReturnsEmptyBody() {
         when(restTemplate.postForEntity(any(String.class), any(HttpEntity.class), eq(String.class)))
-                .thenReturn(new ResponseEntity<>(null, HttpStatus.OK));
+                .thenReturn(ResponseEntity.status(HttpStatus.OK).<String>build());
         when(clinicalAlertRepository.findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(
                 eq(patient.getId()), any(OffsetDateTime.class)))
                 .thenReturn(List.of());

@@ -58,7 +58,8 @@
 - Java: `mvn -f core-service verify` → **137 passed**
 - Pytest: **80 passed**, coverage 86.07%
 - Versions: `results_new/versions/versions.md`
-- Spring Boot bump attempt: `chore/spring-boot-4.1` (not merged)
+- Spring Boot bump: `chore/spring-boot-4.1` → **4.1.3**, verify green,
+  not merged into `fix/review-2026-12`
 - Filter lean: `results_new/filter/`
 
 ## Артефакти Сесії 5 (perf + defects)

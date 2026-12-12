@@ -7,7 +7,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.web.client.RestTemplate;
 import ua.ztu.cardioguard.support.TestFixtures;
 
@@ -17,8 +17,8 @@ class HttpClientConfigTest {
     void restTemplate_usesAiDspTimeout_andNullAiDspFallback() {
         RestTemplateBuilder builder = mock(RestTemplateBuilder.class);
         RestTemplate template = mock(RestTemplate.class);
-        when(builder.setConnectTimeout(any(Duration.class))).thenReturn(builder);
-        when(builder.setReadTimeout(any(Duration.class))).thenReturn(builder);
+        when(builder.connectTimeout(any(Duration.class))).thenReturn(builder);
+        when(builder.readTimeout(any(Duration.class))).thenReturn(builder);
         when(builder.build()).thenReturn(template);
 
         HttpClientConfig config = new HttpClientConfig();

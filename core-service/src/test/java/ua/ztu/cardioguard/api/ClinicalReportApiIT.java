@@ -11,7 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.MediaType;
 import ua.ztu.cardioguard.domain.PatientProfile;
 import ua.ztu.cardioguard.domain.User;
@@ -21,7 +21,7 @@ import ua.ztu.cardioguard.support.AbstractIntegrationTest;
 
 class ClinicalReportApiIT extends AbstractIntegrationTest {
 
-    @MockBean
+    @MockitoBean
     private AiDspSoapClient aiDspSoapClient;
 
     @Test

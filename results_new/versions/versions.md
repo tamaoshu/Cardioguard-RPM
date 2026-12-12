@@ -5,8 +5,8 @@ Pinned = те, що реально в репо / ENV на 2026-12-12.
 
 | Компонент | Pinned у проєкті | Реліз / generation | Підтримка (офіційно) | Джерело |
 |-----------|------------------|--------------------|----------------------|---------|
-| Spring Boot | **3.3.5** (`core-service/pom.xml`) | 3.3.x initial 2024-05-31; latest OSS patch 3.3.13 | OSS end **2025-06-30**; commercial end 2026-06-30 → **EOL OSS** | https://api.spring.io/projects/spring-boot/generations/3.3.x |
-| Spring Boot (ціль bump) | — | **4.1.x** initial 2026-06-30; latest OSS **4.1.3** | OSS end **2027-07-31** | https://api.spring.io/projects/spring-boot/generations/4.1.x |
+| Spring Boot | **4.1.3** на `chore/spring-boot-4.1`; **3.3.5** на `fix/review-2026-12` | 4.1.x initial 2026-06-30; latest OSS **4.1.3** | OSS end **2027-07-31** | https://api.spring.io/projects/spring-boot/generations/4.1.x |
+| Spring Boot 3.3.x (до bump) | 3.3.5 на review-гілці | 3.3.x initial 2024-05-31; latest OSS patch 3.3.13 | OSS end **2025-06-30**; commercial end 2026-06-30 → **EOL OSS** | https://api.spring.io/projects/spring-boot/generations/3.3.x |
 | Spring Boot 3.5.x (для порівняння) | — | initial 2025-05-31; last OSS 3.5.16 | OSS end **2026-06-30** (закінчився) | https://api.spring.io/projects/spring-boot/generations/3.5.x ; https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/ |
 | Spring Boot 4.0.x | — | initial 2025-11-30; latest OSS 4.0.10 | OSS end **2026-12-31** | https://api.spring.io/projects/spring-boot/generations/4.0.x |
 | Ollama | image `ollama/ollama:0.5.7` | тег compose | (див. Docker Hub / GitHub releases) | https://github.com/ollama/ollama/releases |
@@ -21,5 +21,6 @@ Pinned = те, що реально в репо / ENV на 2026-12-12.
 ## Spring Boot bump
 
 Окрема гілка `chore/spring-boot-4.1` від `fix/review-2026-12`:
-підняти parent до **4.1.3** (підтримувана OSS гілка на дату зняття).
-Результат — у `results_new/versions/spring_boot_bump.md`.
+parent **4.1.3**, `mvn verify` green (137 tests). Ще **не змерджено**.
+Деталі — `results_new/versions/spring_boot_bump.md`;
+лог — `results_new/versions/spring_boot_4_1_verify.txt`.

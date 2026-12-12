@@ -208,7 +208,7 @@ public class SessionMetricsAggregator {
             Double value = parseDouble(row.get("_value"));
             // Count predicted_class once per window. Flux returns one CSV row per
             // field of the same Influx point; merging on every field row inflated
-            // arrhythmia/noise counts by ~number-of-fields (e.g. 613 → 2208).
+            // arrhythmia/noise counts by ~number-of-fields (e.g. 613 ? 2208).
             if ("hr_bpm".equals(field)) {
                 String pred = row.getOrDefault("predicted_class", "UNKNOWN");
                 if (pred == null || pred.isBlank()) {

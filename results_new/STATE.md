@@ -403,8 +403,8 @@
 ### Версії / Spring Boot
 
 - Таблиця: `results_new/versions/versions.md` (офіційні URL).
-- Bump 3.3.5 → 4.1.3 на гілці `chore/spring-boot-4.1`: **FAILED** (BOM /
-  missing managed version for `spring-boot-starter-aop`). Не змерджено.
-  Деталі: `results_new/versions/spring_boot_bump.md`. Pinned лишається
-  **3.3.5** (OSS EOL).
+- Bump 3.3.5 → 4.1.3 на гілці `chore/spring-boot-4.1`: **SUCCESS**
+  (`mvn -f core-service verify` → 137 passed). Не змерджено в
+  `fix/review-2026-12` (там лишається **3.3.5**). Деталі:
+  `results_new/versions/spring_boot_bump.md`.
 
