@@ -69,8 +69,10 @@
 - RR note: `python scripts/rr_cap_analysis.py`
 - Java verify: `mvn -f core-service verify` (JDK 21
   `C:\Users\yozor\.jdks\ms-21.0.10`) → **135 passed**, BRANCH **86.96%**
-- Coverage dump: `results_new/coverage/`
-- Commit absolute-rate backpressure: `f23cc94`
+- Coverage dump: `results_new/coverage/` (`mvn_verify.txt` BUILD SUCCESS)
+- Commits: backpressure `f23cc94`; demo 232 `5ed6484`; SOAP fix `98a92f9`;
+  RSS `1930c58`; latency `b4c42f9`; k6 `105a441`; RR note `835ec48`;
+  JaCoCo `ff8cdd6`; STATE `14440fa`
 
 ## Платформа
 
