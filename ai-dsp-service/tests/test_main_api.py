@@ -125,9 +125,13 @@ def test_llm_soap_strips_pii(api_client) -> None:
     assert called_metrics["hr_bpm_mean"] == 70
 
 
-def test_ws_rejects_invalid_payload(api_client) -> None:
+def test_ws_rejects_invalid_payload(api_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TELEMETRY_WS_SECRET", "cardioguard-telemetry-ws-dev-secret")
+    from app.telemetry_ws_auth import issue_query
+
     client, _app = api_client
-    with client.websocket_connect(f"/ws/telemetry/{TOKEN}") as ws:
+    q = issue_query(TOKEN, "cardioguard-telemetry-ws-dev-secret")
+    with client.websocket_connect(f"/ws/telemetry/{TOKEN}?{q}") as ws:
         ws.send_text("not-json")
         try:
             ws.receive()

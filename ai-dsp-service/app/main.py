@@ -29,6 +29,7 @@ from app.schemas import (
     SoapResponseBody,
 )
 from app.session_manager import SessionCapacityError, SessionManager
+from app.telemetry_ws_auth import verify_telemetry_ws
 
 logger = logging.getLogger(__name__)
 
@@ -240,7 +241,19 @@ async def ws_telemetry_ingest(
     websocket: WebSocket,
     telemetry_token: UUID,
 ) -> None:
-    
+    settings: Settings = app.state.settings if hasattr(app.state, "settings") else get_settings()
+    ok, reason = verify_telemetry_ws(
+        telemetry_token,
+        websocket.query_params.get("exp"),
+        websocket.query_params.get("sig"),
+        settings.telemetry_ws_secret,
+    )
+    if not ok:
+        # Accept then close with policy violation so clients get a WS close code.
+        await websocket.accept()
+        await websocket.close(code=1008, reason=f"unauthorized:{reason}")
+        return
+
     sessions: SessionManager = app.state.sessions
     await websocket.accept()
 

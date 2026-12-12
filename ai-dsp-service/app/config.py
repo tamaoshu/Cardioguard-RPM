@@ -60,6 +60,11 @@ class Settings(BaseSettings):
         default=1.9936138513636577,
         alias="KSQI_THRESHOLD",
     )
+    telemetry_ws_secret: str = Field(
+        default="cardioguard-telemetry-ws-dev-secret",
+        alias="TELEMETRY_WS_SECRET",
+    )
+    telemetry_ws_ttl_sec: int = Field(default=3600, alias="TELEMETRY_WS_TTL_SEC", ge=1)
 
 def get_settings() -> Settings:
     
