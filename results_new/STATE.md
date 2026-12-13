@@ -469,3 +469,39 @@
 - Нове навчання, інференс, Docker, k6.
 - Push у remote.
 
+## Сесія 8b — діагностика чутливості / метрика v2
+
+Статус: **ЗРОБЛЕНО** (пост-фактум перегляд; файли v1 не змінювались)
+
+### Діагностика OOF
+
+Джерело: `results_new/alarm_v2/diag_missed_oof.md`.
+
+- 35 епізодів: legacy (θ=0.5, K=2) виявив, hysteresis
+  (θ_in=θ_out=0.5, K=2, R=0) — ні.
+- У **100%** на старті епізоду hysteresis уже був ACTIVE.
+- Медіана lead від початку вікна-тригера: 6 с.
+
+### Метрика v2
+
+- Виявлення: `t_alert ∈ [t_ep_start − 10, t_ep_end]`; допуск 10 с
+  зафіксовано в `selection_rule_A_v2.md` до сітки.
+- OOF: обидва сімейства досягли sens ≥ 0.70.
+  - legacy: K=3, SQI=pre_filter_ksqi; FA/год `48.34`; n_alerts `3435`;
+    alerts/ep `3.812` (`chosen_configs_v2.json`).
+  - hysteresis: θ_in=0.5, θ_out=0.35, K=2, R=30, median5; FA/год
+    `5.367`; n_alerts `630`; alerts/ep `0.861`.
+- Тест (`test_eval_v2.csv`): legacy FA/год `6.252` / sens `0.8547`;
+  hysteresis FA/год `8.728` / sens `0.7751`; alerts/ep `7.491` vs
+  `0.758`.
+- Bootstrap (`bootstrap_v2.csv`): FA ratio hyst/legacy `1.537` CI
+  `[0.278; 3.314]`; Δ sens `−0.080` CI `[−0.112; −0.039]`;
+  alerts/ep ratio `0.104` CI `[0.063; 0.157]`.
+
+### Висновок
+
+На OOF v2 дозволяє обрати hysteresis з нижчим FA/год при sens ≥ 0.70.
+На тесті для обраної пари FA/год у hysteresis **не менший**; чутливість
+нижча. Менше alerts/ep — так. Це не є підтвердженим покращенням FA/год
+на hold-out. Деталі: `results_new/alarm_v2/README_v2.md`.
+
