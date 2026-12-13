@@ -139,4 +139,34 @@ class PatientServiceLoadOwnedTest {
                 .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
                         .isEqualTo(HttpStatus.BAD_REQUEST));
     }
+
+    @Test
+    void normalizeThreshold_belowFloor_badRequest() {
+        when(patientProfileRepository.findByIdAndAssignedDoctorId(
+                patientOfA.getId(), doctorA.getId()))
+                .thenReturn(Optional.of(patientOfA));
+
+        assertThatThrownBy(() -> patientService.updateThreshold(
+                patientOfA.getId(),
+                new ua.ztu.cardioguard.dto.PatientDtos.UpdateThresholdRequest(0.30),
+                TestFixtures.principal(doctorA)))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
+                        .isEqualTo(HttpStatus.BAD_REQUEST));
+    }
+
+    @Test
+    void normalizeThreshold_floorAccepted() {
+        when(patientProfileRepository.findByIdAndAssignedDoctorId(
+                patientOfA.getId(), doctorA.getId()))
+                .thenReturn(Optional.of(patientOfA));
+        when(patientProfileRepository.save(patientOfA)).thenAnswer(inv -> inv.getArgument(0));
+
+        var response = patientService.updateThreshold(
+                patientOfA.getId(),
+                new ua.ztu.cardioguard.dto.PatientDtos.UpdateThresholdRequest(0.35),
+                TestFixtures.principal(doctorA));
+
+        assertThat(response.alertThreshold()).isEqualTo(0.35);
+    }
 }

@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,8 +17,12 @@ NORMAL_CLASS: Final[int] = 0
 PATHOLOGY_CLASS: Final[int] = 1
 NOISE_CLASS: Final[int] = 2
 
-TAU_AFIB: Final[float] = 0.50
-NOISE_OVERRIDE_THRESHOLD: Final[float] = 0.50
+# Пороги FINAL_CONFIG (split_v2, pooled OOF seed 42). Якщо ONNX має
+# metadata_props tau_arrhythmia / tau_noise, використовуються вони.
+TAU_AFIB: Final[float] = 0.10
+NOISE_OVERRIDE_THRESHOLD: Final[float] = 0.70
+META_TAU_ARRHYTHMIA: Final[str] = "tau_arrhythmia"
+META_TAU_NOISE: Final[str] = "tau_noise"
 WINDOW_SHAPE: Final[tuple[int, int, int]] = (1, 1, 1000)
 ATTENTION_TIME_STEPS: Final[int] = 125
 
@@ -33,6 +38,16 @@ class InferenceResult:
     probabilities: dict[str, float]
     latency_ms: float
     attention_weights: list[float] | None = None
+
+
+def _threshold_from_metadata(meta: dict[str, str], key: str, default: float) -> float:
+    raw = meta.get(key)
+    if raw is None:
+        return default
+    value = float(raw)
+    if not 0.0 <= value <= 1.0:
+        raise ValueError(f"ONNX metadata {key}={raw!r} is outside [0, 1]")
+    return value
 
 
 def _softmax(logits: np.ndarray) -> np.ndarray:
@@ -93,8 +108,32 @@ class CardioInferenceEngine:
         if self._attention_name is None and len(self._output_names) >= 2:
             # Dual-output export without an explicit "attention" name.
             self._attention_name = self._output_names[1]
+        meta = dict(self._session.get_modelmeta().custom_metadata_map)
+        self.tau_arrhythmia: float = _threshold_from_metadata(
+            meta, META_TAU_ARRHYTHMIA, TAU_AFIB
+        )
+        self.tau_noise: float = _threshold_from_metadata(
+            meta, META_TAU_NOISE, NOISE_OVERRIDE_THRESHOLD
+        )
         self.model_name: str = path.name
         self.model_path: Path = path
+        self.model_sha256: str = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.metadata: dict[str, str] = meta
+
+    @property
+    def has_attention(self) -> bool:
+        return self._attention_name is not None
+
+    def describe(self) -> dict[str, object]:
+        return {
+            "name": self.model_name,
+            "sha256": self.model_sha256,
+            "tau_arrhythmia": self.tau_arrhythmia,
+            "tau_noise": self.tau_noise,
+            "attention": self.has_attention,
+            "checkpoint_sha256": self.metadata.get("checkpoint_sha256"),
+            "split": self.metadata.get("split"),
+        }
 
     def predict(self, window: np.ndarray) -> InferenceResult:
         arr = np.asarray(window, dtype=np.float32)
@@ -129,7 +168,9 @@ class CardioInferenceEngine:
             attention_weights = [float(x) for x in attn.tolist()]
 
         probs = _softmax(logits)[0]
-        class_id = apply_decision_thresholds(probs)
+        class_id = apply_decision_thresholds(
+            probs, tau=self.tau_arrhythmia, noise_threshold=self.tau_noise
+        )
         prob_dict = {
             CONTRACT_KEYS[i]: float(probs[i]) for i in range(NUM_CLASSES)
         }

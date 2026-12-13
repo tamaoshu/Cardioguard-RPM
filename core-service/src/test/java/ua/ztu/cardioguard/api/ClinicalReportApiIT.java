@@ -11,7 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.MediaType;
 import ua.ztu.cardioguard.domain.PatientProfile;
 import ua.ztu.cardioguard.domain.User;
@@ -21,7 +21,7 @@ import ua.ztu.cardioguard.support.AbstractIntegrationTest;
 
 class ClinicalReportApiIT extends AbstractIntegrationTest {
 
-    @MockBean
+    @MockitoBean
     private AiDspSoapClient aiDspSoapClient;
 
     @Test
@@ -86,5 +86,41 @@ class ClinicalReportApiIT extends AbstractIntegrationTest {
         mockMvc.perform(post("/api/patients/" + patient.getId() + "/reports/soap")
                         .header("Authorization", bearer(doctor)))
                 .andExpect(status().isBadGateway());
+    }
+
+    @Test
+    void soapGetAndPdf_foreignDoctor_forbidden() throws Exception {
+        User owner = persistDoctor("soap-owner@test.local", "Doctor123!");
+        User other = persistDoctor("soap-other@test.local", "Doctor123!");
+        PatientProfile patient = persistPatient(owner, "Owned Patient", UUID.randomUUID());
+
+        when(aiDspSoapClient.generateSoap(anyMap())).thenReturn(
+                new SoapLlmResult("S: x\nO: y\nA: z\nP: w", "mock-llm"));
+
+        mockMvc.perform(post("/api/patients/" + patient.getId() + "/reports/soap")
+                        .header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sessionMinutes":30}
+                                """))
+                .andExpect(status().isOk());
+
+        String reportId = clinicalReportRepository.findByPatientIdOrderByCreatedAtDesc(patient.getId())
+                .getFirst()
+                .getId()
+                .toString();
+
+        // UUID knowledge is not authorization — foreign doctor must get 403.
+        mockMvc.perform(post("/api/patients/" + patient.getId() + "/reports/soap")
+                        .header("Authorization", bearer(other)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/patients/" + patient.getId() + "/reports/" + reportId)
+                        .header("Authorization", bearer(other)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/reports/" + reportId + "/pdf")
+                        .header("Authorization", bearer(other)))
+                .andExpect(status().isForbidden());
     }
 }

@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
+import os
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -33,10 +36,12 @@ DEFAULT_CONTROL_PORT: Final[int] = 8001
 DEFAULT_DSP_HOST: Final[str] = "127.0.0.1"
 DEFAULT_DSP_PORT: Final[int] = 8081
 DEFAULT_TELEMETRY_TOKEN: Final[str] = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+DEFAULT_TELEMETRY_WS_SECRET: Final[str] = "cardioguard-telemetry-ws-dev-secret"
+DEFAULT_TELEMETRY_WS_TTL_SEC: Final[int] = 3600
 
 PROFILE_RECORDS: Final[dict[str, int]] = {
     "normal": 100,
-    "arrhythmia": 201,
+    "arrhythmia": 232,  # test-side AF (split_v2); was 201 (train/DS1)
     "noise": 105,
 }
 
@@ -709,6 +714,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=f"ai-dsp-service port (default: {DEFAULT_DSP_PORT})",
     )
     parser.add_argument(
+        "--telemetry-ws-secret",
+        type=str,
+        default=os.environ.get("TELEMETRY_WS_SECRET", DEFAULT_TELEMETRY_WS_SECRET),
+        help="HMAC secret for /ws/telemetry exp+sig query (env TELEMETRY_WS_SECRET)",
+    )
+    parser.add_argument(
+        "--telemetry-ws-ttl-sec",
+        type=int,
+        default=int(os.environ.get("TELEMETRY_WS_TTL_SEC", DEFAULT_TELEMETRY_WS_TTL_SEC)),
+        help="TTL seconds for ingest WS signature (default: 3600)",
+    )
+    parser.add_argument(
         "--batch-size",
         type=int,
         default=DEFAULT_BATCH,
@@ -779,15 +796,24 @@ def print_summary(stats: StreamStats) -> None:
         rate = stats.samples_sent / stats.elapsed_sec
         print(f"Mean rate    : {rate:.1f} samples/s")
 
+def _sign_telemetry_ws(token: str, exp: int, secret: str) -> str:
+    payload = f"{token}|{exp}".encode("utf-8")
+    return hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+
+
 def resolve_ws_url(args: argparse.Namespace) -> str:
     if args.ws_url:
         return str(args.ws_url)
     token = str(args.telemetry_token).strip()
     if not token:
         raise ValueError("--telemetry-token must be a non-empty UUID string")
+    secret = str(getattr(args, "telemetry_ws_secret", DEFAULT_TELEMETRY_WS_SECRET))
+    ttl = int(getattr(args, "telemetry_ws_ttl_sec", DEFAULT_TELEMETRY_WS_TTL_SEC))
+    exp = int(time.time()) + max(1, ttl)
+    sig = _sign_telemetry_ws(token, exp, secret)
     return (
         f"ws://{args.dsp_host}:{int(args.dsp_port)}"
-        f"/ws/telemetry/{token}"
+        f"/ws/telemetry/{token}?exp={exp}&sig={sig}"
     )
 
 async def main_async(args: argparse.Namespace, stats: StreamStats) -> None:
@@ -806,7 +832,7 @@ async def main_async(args: argparse.Namespace, stats: StreamStats) -> None:
             raise ValueError(
                 f"--record-id {args.record_id} is not one of "
                 f"{sorted(PROFILE_RECORDS.values())}; "
-                "dynamic control requires preloaded profiles 100/201/105"
+                "dynamic control requires preloaded profiles 100/232/105"
             )
 
     records = preload_all_profiles(args.raw_dir)

@@ -389,10 +389,11 @@ def label_window(sample_labels: np.ndarray) -> int | None:
         return LABEL_AFIB
     return LABEL_NORMAL
 
-def segment_and_label(
+def segment_and_label_with_starts(
     signal: np.ndarray,
     sample_labels: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Segment a 100 Hz signal and return starts in the supplied signal coordinates."""
     if signal.ndim != 1 or sample_labels.ndim != 1:
         raise ValueError("signal and sample_labels must be 1-D")
     if signal.shape[0] != sample_labels.shape[0]:
@@ -410,11 +411,13 @@ def segment_and_label(
         return (
             np.empty((0, WINDOW_SAMPLES), dtype=np.float32),
             np.empty((0,), dtype=np.int64),
+            np.empty((0,), dtype=np.int64),
         )
 
     starts = np.arange(0, n_samples - WINDOW_SAMPLES + 1, STEP_SAMPLES, dtype=np.int64)
     kept_windows: list[np.ndarray] = []
     kept_labels: list[int] = []
+    kept_starts: list[int] = []
     n_ambiguous = 0
 
     for start in starts:
@@ -432,6 +435,7 @@ def segment_and_label(
         window_norm = zscore_normalize(window, eps=ZSCORE_EPS)
         kept_windows.append(window_norm.astype(np.float32, copy=False))
         kept_labels.append(int(label))
+        kept_starts.append(int(start))
 
     if n_ambiguous:
         logger.info(
@@ -443,17 +447,29 @@ def segment_and_label(
         return (
             np.empty((0, WINDOW_SAMPLES), dtype=np.float32),
             np.empty((0,), dtype=np.int64),
+            np.empty((0,), dtype=np.int64),
         )
 
     X = np.stack(kept_windows, axis=0)
     y = np.asarray(kept_labels, dtype=np.int64)
+    return X, y, np.asarray(kept_starts, dtype=np.int64)
+
+
+def segment_and_label(
+    signal: np.ndarray,
+    sample_labels: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Backward-compatible windowing helper without temporal metadata."""
+    X, y, _ = segment_and_label_with_starts(signal, sample_labels)
     return X, y
 
 def process_record(
     record_id: int,
     raw_dir: Path,
     sos: np.ndarray | None = None,
-) -> tuple[np.ndarray, np.ndarray] | None:
+    *,
+    return_metadata: bool = False,
+) -> tuple[np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
     csv_path = raw_dir / f"{record_id}.csv"
     ann_path = raw_dir / f"{record_id}annotations.txt"
 
@@ -503,7 +519,14 @@ def process_record(
 
         signal_rs = signal_filtered[BURN_IN_SAMPLES:]
         sample_labels = sample_labels[BURN_IN_SAMPLES:]
-        return segment_and_label(signal_rs, sample_labels)
+        X, y, starts_100 = segment_and_label_with_starts(signal_rs, sample_labels)
+        if not return_metadata:
+            return X, y
+        starts_orig = np.rint(
+            (starts_100 + BURN_IN_SAMPLES) * FS_ORIG / FS_TARGET
+        ).astype(np.int64)
+        fs = np.full(y.shape[0], FS_ORIG, dtype=np.int32)
+        return X, y, starts_orig, fs
     except (ValueError, RuntimeError) as exc:
         logger.error("Failed to process record %d: %s", record_id, exc)
         return None

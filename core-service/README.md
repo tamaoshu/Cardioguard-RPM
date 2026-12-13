@@ -1,6 +1,6 @@
 ﻿# core-service
 
-Мікросервіс бізнес-логіки CardioGuard-RPM (Java 21 / Spring Boot 3.3):
+Мікросервіс бізнес-логіки CardioGuard-RPM (Java 21 / Spring Boot 4.1.x):
 
 - JWT-автентифікація та RBAC (`ROLE_DOCTOR`, `ROLE_ADMIN`);
 - профілі пацієнтів з шифруванням `pgcrypto`;

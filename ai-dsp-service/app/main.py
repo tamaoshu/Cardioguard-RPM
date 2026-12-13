@@ -29,6 +29,7 @@ from app.schemas import (
     SoapResponseBody,
 )
 from app.session_manager import SessionCapacityError, SessionManager
+from app.telemetry_ws_auth import verify_telemetry_ws
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.exception("InfluxDB unavailable; continuing without TSDB")
             influx = None
 
+    sqi_mode = settings.sqi_mode
+    if sqi_mode not in {"post_filter", "pre_filter_ksqi"}:
+        logger.warning("Unknown SQI_MODE=%r; falling back to post_filter", sqi_mode)
+        sqi_mode = "post_filter"
     sessions = SessionManager(
         engine=engine,
         engine_lock=engine_lock,
@@ -81,6 +86,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         chunk_size=settings.chunk_size,
         chunk_interval_ms=settings.chunk_interval_ms,
         max_sessions=settings.max_sessions,
+        sqi_mode=sqi_mode,  # type: ignore[arg-type]
+        ksqi_threshold=settings.ksqi_threshold,
     )
     await sessions.start_control_loop()
 
@@ -106,7 +113,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info(
         "Service ready model=%s kafka=%s influx=%s llm=%s max_sessions=%s "
         "auto_token=%s",
-        engine.model_name,
+        engine.describe(),
         kafka is not None,
         influx is not None,
         settings.ollama_model if settings.llm_enabled else "disabled",
@@ -149,6 +156,7 @@ async def health() -> JSONResponse:
             "status": "ok",
             "service": "ai-dsp-service",
             "model": engine.model_name,
+            "model_info": engine.describe(),
             "default_telemetry_token": str(settings.default_telemetry_token),
             "active_count": agg["active_count"],
             "max_sessions": agg["max_sessions"],
@@ -234,7 +242,19 @@ async def ws_telemetry_ingest(
     websocket: WebSocket,
     telemetry_token: UUID,
 ) -> None:
-    
+    settings: Settings = app.state.settings if hasattr(app.state, "settings") else get_settings()
+    ok, reason = verify_telemetry_ws(
+        telemetry_token,
+        websocket.query_params.get("exp"),
+        websocket.query_params.get("sig"),
+        settings.telemetry_ws_secret,
+    )
+    if not ok:
+        # Accept then close with policy violation so clients get a WS close code.
+        await websocket.accept()
+        await websocket.close(code=1008, reason=f"unauthorized:{reason}")
+        return
+
     sessions: SessionManager = app.state.sessions
     await websocket.accept()
 

@@ -12,12 +12,16 @@
 | `frontend-client/` | Клієнтський SPA (React / TypeScript / Vite) |
 | `infra/` | SQL-ініціалізація PostgreSQL, скрипти топіків Redpanda |
 | `docs/` | Додаткові матеріали до пояснювальної записки |
+| `docs/evaluation/` | Підсумок оцінювання моделі, тривог, продуктивності й безпеки |
+| `splits/` | Поділ пацієнтів train/test без перетину груп (`split_v2.json`) |
 | `docs/api/openapi.yaml` | Єдиний OpenAPI 3.0 контракт (core + ai-dsp) |
 | `tests/` | Автоматизовані тести спільного коду |
 
-Класифікатор: CNN → BiLSTM → Temporal Attention → Softmax (3 класи:
-Normal / Arrhythmia / Noise). Ваги моделі розміщуються локально в
-`ai-dsp-service/models/` (`cardio_cnn_lstm.onnx`, за потреби `model_best.pt`).
+Класифікатор: CNN → BiLSTM → avg/max pooling → Softmax (3 класи:
+Normal / Arrhythmia / Noise). Його навчено на `splits/split_v2.json` без перетину
+пацієнтів (FINAL_CONFIG, Macro F1 0.872 ± 0.009 на 26 тестових групах). Модель
+версіонується як `ai-dsp-service/models/cardio_cnn_lstm.onnx`. Деталі та
+відтворення: [`docs/evaluation/README.md`](docs/evaluation/README.md).
 Набори MIT-BIH — у `data/raw/` (каталоги з даними не версіонуються).
 
 ## Запуск
@@ -27,9 +31,15 @@ cp .env.example .env   # за потреби
 docker compose up --build
 ```
 
-| Сервіс | Порт |
+За замовчуванням на хост опубліковано лише `frontend-client` (Nginx) на
+порту `${FRONTEND_PORT:-80}`. Внутрішні порти відкриває dev-override:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+```
+
+| Сервіс (dev-override) | Порт |
 |--------|------|
-| frontend-client | 3000 |
 | core-service | 8080 |
 | ai-dsp-service | 8081 |
 | Ollama (LLM SOAP) | 11434 |
@@ -37,7 +47,7 @@ docker compose up --build
 | Redpanda (Kafka API) | 19092 |
 | PostgreSQL | 5432 |
 
-Health:
+Health (з dev-override):
 
 - `GET http://localhost:8080/actuator/health`
 - `GET http://localhost:8081/health`
@@ -72,11 +82,11 @@ curl -X POST http://localhost:8080/api/telemetry/<patientId>/control \
   -d '{"command":"UPDATE_GENERATOR","mode":"synthetic","params":{"bpm":125,"rhythm_type":"AFIB","noise_level":0.08,"baseline_drift":true}}'
 ```
 
-STOMP: `ws://localhost:8080/ws` → `/topic/telemetry.<telemetry_token>`
+STOMP: `ws://localhost:8080/ws?access_token=<accessToken>` → `/topic/telemetry.<telemetry_token>` (handshake вимагає JWT)
 
 ### Frontend
 
-Після `docker compose up --build` UI доступний на http://localhost:3000
+Після `docker compose up --build` UI доступний на http://localhost
 (nginx проксі `/api` і `/ws` на `core-service`).
 
 Локальна розробка SPA:
@@ -132,9 +142,12 @@ uvicorn app.main:app --port 8081
 ### Оцінка класифікатора
 
 ```bash
-cd ai-dsp-service
-python -m training.evaluate \
-  --checkpoint models/model_best.pt \
-  --onnx models/cardio_cnn_lstm.onnx \
-  --test-npz ../data/processed/dataset_test.npz
+python prepare_extended_dataset.py          # NPZ за splits/split_v2.json
+python evaluate_and_export.py --cpu \
+  --checkpoint <model_best.pt> \
+  --test-npz data/processed/dataset_test_split_v2.npz \
+  [--export-onnx]                           # перезаписати ai-dsp-service/models/cardio_cnn_lstm.onnx
 ```
+
+Протокол абляцій, SQI, тривоги й навантаження описано в
+[`docs/evaluation/README.md`](docs/evaluation/README.md).

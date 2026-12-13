@@ -575,8 +575,7 @@ paths:
         | `/topic/risk.{token}` | `RiskStatusPayload` |
         | `/topic/alerts.{token}` | `AlertResponse` |
 
-        У SecurityConfig `/ws/**` дозволено без JWT (доступ контролюється знанням token).
-      security: []
+        Handshake вимагає JWT: `Authorization: Bearer` або query `access_token` (так підключається фронт). Без валідного токена з'єднання відхиляється.
       responses:
         '101':
           description: Switching Protocols (WebSocket upgrade)
@@ -808,7 +807,9 @@ components:
           type: number
           format: double
           nullable: true
-          description: Поріг P(ARRHYTHMIA); якщо null — значення за замовчуванням
+          minimum: 0.35
+          maximum: 0.95
+          description: Поріг P(ARRHYTHMIA); якщо null — значення за замовчуванням; мінімум 0.35 (= pre-alert floor)
 
     UpdateThresholdRequest:
       type: object
@@ -817,6 +818,8 @@ components:
         alertThreshold:
           type: number
           format: double
+          minimum: 0.35
+          maximum: 0.95
 
     PatientSummary:
       type: object
@@ -833,6 +836,8 @@ components:
         alertThreshold:
           type: number
           format: double
+          minimum: 0.35
+          maximum: 0.95
         birthYear:
           type: integer
         biologicalSex:

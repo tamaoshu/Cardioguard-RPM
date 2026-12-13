@@ -7,16 +7,16 @@ number of training epochs and the decision thresholds are chosen from all patien
 
 Protocol
 --------
-1. ``StratifiedGroupKFold`` over the train NPZ (groups = ``record_ids``): a patient never
-   appears in both the train and validation side of a fold.
+1. ``StratifiedGroupKFold`` over the train NPZ (groups = semantic
+   ``patient_group``): a patient never appears in both sides of a fold.
 2. Each fold is trained for a fixed ``--epochs`` budget (cosine LR, EMA weights); OOF
    probabilities are stored after every epoch.
 3. The epoch is chosen from the *pooled* OOF curve (3-epoch moving average of the
    balanced selection score), thresholds are calibrated on the pooled OOF probabilities.
 4. A final model is trained on ALL training patients with the same schedule and stopped
    at the chosen epoch.
-5. The held-out test NPZ is evaluated exactly once, at the very end. It is never used
-   for any selection above.
+5. Test inference is a separate ``--evaluate-only`` phase after the cross-config OOF
+   selection file has been frozen.
 
 Outputs go to ``models/cv`` (not the active ``models/`` files) so the existing model is
 untouched.
@@ -25,7 +25,6 @@ untouched.
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import logging
 import time
@@ -42,7 +41,8 @@ from torch.optim import AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR
 from torch.utils.data import DataLoader
 
-from model import CardioClassifier
+from model import CardioClassifier, build_cardio_from_checkpoint
+from prediction_io import load_dataset_bundle, sha256_file, write_predictions
 from train import (
     CLASS_NAMES,
     DEFAULT_TAU_AFIB,
@@ -56,11 +56,7 @@ from train import (
     calibrate_thresholds,
     evaluate,
     export_onnx,
-    load_npz_dataset,
-    plot_confusion_matrix,
-    plot_roc_curves,
-    predict_with_thresholds,
-    print_acceptance,
+    patient_groups_from_record_ids,
     save_checkpoint,
     selection_score,
     set_seed,
@@ -79,9 +75,15 @@ def _per_class_recall(y_true: np.ndarray, y_pred: np.ndarray) -> np.ndarray:
     return rec
 
 
-def _train_loader(X: np.ndarray, y: np.ndarray, batch_size: int) -> DataLoader:
+def _train_loader(
+    X: np.ndarray,
+    y: np.ndarray,
+    batch_size: int,
+    *,
+    augment: bool,
+) -> DataLoader:
     return DataLoader(
-        ECGDataset(X, y, augment=True),
+        ECGDataset(X, y, augment=augment),
         batch_size=batch_size,
         sampler=build_weighted_sampler(y),
         num_workers=0,
@@ -108,15 +110,23 @@ def fit(
     y_va: np.ndarray | None = None,
     stop_epoch: int | None = None,
 ) -> tuple[nn.Module, np.ndarray | None, list[np.ndarray]]:
-    """Train with the shared recipe; return (EMA model, val y_true, per-epoch val probs)."""
+    """Train with the shared recipe and return validation probabilities per epoch."""
     set_seed(seed)
-    model = CardioClassifier(num_classes=NUM_CLASSES).to(device)
+    model = CardioClassifier(
+        num_classes=NUM_CLASSES,
+        use_attention=not args.no_attention,
+    ).to(device)
     criterion = nn.CrossEntropyLoss(label_smoothing=LABEL_SMOOTHING)
     optimizer = AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     scheduler = CosineAnnealingLR(optimizer, T_max=args.epochs, eta_min=1e-5)
-    ema = WeightEMA(model, decay=EMA_DECAY)
+    ema = None if args.no_ema else WeightEMA(model, decay=EMA_DECAY)
 
-    train_loader = _train_loader(X_tr, y_tr, args.batch_size)
+    train_loader = _train_loader(
+        X_tr,
+        y_tr,
+        args.batch_size,
+        augment=not args.no_augment,
+    )
     val_loader = (
         _eval_loader(X_va, y_va, args.batch_size)
         if X_va is not None and y_va is not None
@@ -132,7 +142,8 @@ def fit(
         )
         scheduler.step()
         if val_loader is not None:
-            out = evaluate(ema.module, val_loader, criterion, device)
+            eval_model = ema.module if ema is not None else model
+            out = evaluate(eval_model, val_loader, criterion, device)
             y_true = out["y_true"]
             probs.append(out["y_prob"].astype(np.float32))
             logger.info(
@@ -145,7 +156,8 @@ def fit(
             )
         else:
             logger.info("  epoch %02d/%02d | train_loss=%.4f", epoch, last_epoch, train_loss)
-    return ema.module, y_true, probs
+    final_model = ema.module if ema is not None else model
+    return final_model, y_true, probs
 
 
 def _smooth(values: np.ndarray, window: int = SMOOTH_WINDOW) -> np.ndarray:
@@ -183,18 +195,53 @@ def _plot_cv_curve(
     logger.info("Wrote %s", save_path)
 
 
+def evaluate_checkpoint(args: argparse.Namespace) -> None:
+    """Run the already-selected checkpoint on test and persist probabilities only."""
+    device = torch.device("cuda" if torch.cuda.is_available() and not args.cpu else "cpu")
+    test = load_dataset_bundle(args.test_npz)
+    checkpoint_path = args.models_dir / "model_best.pt"
+    if not checkpoint_path.is_file():
+        raise FileNotFoundError(checkpoint_path)
+    checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
+    model = build_cardio_from_checkpoint(checkpoint, num_classes=NUM_CLASSES).to(device)
+    model.load_state_dict(checkpoint["model_state_dict"])
+    model.eval()
+    criterion = nn.CrossEntropyLoss()
+    output = evaluate(
+        model,
+        _eval_loader(test.X, test.y, args.batch_size),
+        criterion,
+        device,
+    )
+    write_predictions(args.test_predictions, test, output["y_prob"])
+    report = json.loads(args.report.read_text(encoding="utf-8"))
+    report["test_artifact"] = {
+        "predictions": str(args.test_predictions),
+        "checkpoint_sha256": sha256_file(checkpoint_path),
+        "dataset_sha256": sha256_file(args.test_npz),
+    }
+    args.report.write_text(
+        json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    logger.info("Wrote %s", args.test_predictions)
+
+
 def run_cv(args: argparse.Namespace) -> None:
+    if args.evaluate_only:
+        evaluate_checkpoint(args)
+        return
     t_start = time.time()
     device = torch.device("cuda" if torch.cuda.is_available() and not args.cpu else "cpu")
     logger.info("Device: %s", device)
 
-    X_all, y_all, record_ids = load_npz_dataset(args.train_npz)
-    X_test, y_test, _ = load_npz_dataset(args.test_npz)
+    train = load_dataset_bundle(args.train_npz)
+    X_all, y_all, record_ids = train.X, train.y, train.record_ids
+    patient_groups = patient_groups_from_record_ids(record_ids)
     logger.info(
-        "Train: %d windows, %d patients | Test: %d windows (held out, used once at the end)",
+        "Train: %d windows, %d patients | Test deferred until all OOF selection is frozen",
         X_all.shape[0],
-        np.unique(record_ids).size,
-        X_test.shape[0],
+        np.unique(patient_groups).size,
     )
 
     splitter = StratifiedGroupKFold(
@@ -202,19 +249,22 @@ def run_cv(args: argparse.Namespace) -> None:
     )
     fold_true: list[np.ndarray] = []
     fold_probs: list[list[np.ndarray]] = []
+    fold_val_indices: list[np.ndarray] = []
     for fold, (tr_idx, va_idx) in enumerate(
-        splitter.split(X_all, y_all, groups=record_ids), start=1
+        splitter.split(X_all, y_all, groups=patient_groups), start=1
     ):
-        assert not set(record_ids[tr_idx]) & set(record_ids[va_idx]), "patient leakage"
+        assert not set(patient_groups[tr_idx]) & set(
+            patient_groups[va_idx]
+        ), "patient leakage"
         logger.info(
             "=== Fold %d/%d | train %d win (%d patients) | val %d win (%d patients) | "
             "val class counts=%s ===",
             fold,
             args.folds,
             tr_idx.size,
-            np.unique(record_ids[tr_idx]).size,
+            np.unique(patient_groups[tr_idx]).size,
             va_idx.size,
-            np.unique(record_ids[va_idx]).size,
+            np.unique(patient_groups[va_idx]).size,
             np.bincount(y_all[va_idx], minlength=NUM_CLASSES).tolist(),
         )
         _, y_true, probs = fit(
@@ -229,6 +279,7 @@ def run_cv(args: argparse.Namespace) -> None:
         assert y_true is not None
         fold_true.append(y_true)
         fold_probs.append(probs)
+        fold_val_indices.append(va_idx)
 
     # ---- pooled out-of-fold analysis across all training patients -------------------
     y_oof = np.concatenate(fold_true)
@@ -289,34 +340,29 @@ def run_cv(args: argparse.Namespace) -> None:
         oof_noise,
     )
 
+    oof_prob_by_row = np.empty((y_all.shape[0], NUM_CLASSES), dtype=np.float32)
+    oof_fold_by_row = np.zeros(y_all.shape[0], dtype=np.int16)
+    for fold, (val_idx, probabilities) in enumerate(
+        zip(fold_val_indices, fold_probs), start=1
+    ):
+        oof_prob_by_row[val_idx] = probabilities[best_epoch - 1]
+        oof_fold_by_row[val_idx] = fold
+    if np.any(oof_fold_by_row == 0):
+        raise RuntimeError("OOF export has unassigned rows")
+    write_predictions(
+        args.oof_predictions,
+        train,
+        oof_prob_by_row,
+        fold=oof_fold_by_row,
+    )
+    logger.info("Wrote %s", args.oof_predictions)
+
     # ---- final model on ALL training patients, stopped at the chosen epoch ----------
     logger.info("=== Final model on all %d training patients (stop at epoch %d) ===",
-                np.unique(record_ids).size, best_epoch)
+                np.unique(patient_groups).size, best_epoch)
     final_model, _, _ = fit(
         X_all, y_all, args, device, seed=args.seed, stop_epoch=best_epoch
     )
-
-    criterion = nn.CrossEntropyLoss()
-    test_out = evaluate(final_model, _eval_loader(X_test, y_test, args.batch_size), criterion, device)
-    y_true_t, y_prob_t = test_out["y_true"], test_out["y_prob"]
-
-    print("=== TEST (argmax) ===")
-    print_acceptance(y_true_t, test_out["y_pred"])
-    default_pred = predict_with_thresholds(
-        y_prob_t, tau=DEFAULT_TAU_AFIB, noise_threshold=NOISE_OVERRIDE_THRESHOLD
-    )
-    print(
-        f"=== TEST (default thresholds tau_afib={DEFAULT_TAU_AFIB:.2f}, "
-        f"tau_noise={NOISE_OVERRIDE_THRESHOLD:.2f}) ==="
-    )
-    print_acceptance(y_true_t, default_pred)
-    final_pred = predict_with_thresholds(y_prob_t, tau=tau, noise_threshold=noise_thr)
-    print(f"=== TEST (used thresholds tau_afib={tau:.2f}, tau_noise={noise_thr:.2f}) ===")
-    test_metrics = print_acceptance(y_true_t, final_pred)
-
-    args.figures_dir.mkdir(parents=True, exist_ok=True)
-    plot_confusion_matrix(y_true_t, final_pred, args.figures_dir / "confusion_matrix.png")
-    auc = plot_roc_curves(y_true_t, y_prob_t, args.figures_dir / "roc_curve.png")
 
     # ---- artefacts (separate dir; active models/ files are not touched) -------------
     args.models_dir.mkdir(parents=True, exist_ok=True)
@@ -333,20 +379,29 @@ def run_cv(args: argparse.Namespace) -> None:
             "weight_decay": args.weight_decay,
             "epochs_budget": args.epochs,
             "chosen_epoch": best_epoch,
-            "ema_decay": EMA_DECAY,
+            "ema_decay": None if args.no_ema else EMA_DECAY,
             "label_smoothing": LABEL_SMOOTHING,
-            "architecture": "CNN-BiLSTM-TemporalAttention+avg+max",
+            "use_attention": not args.no_attention,
+            "augmentation": not args.no_augment,
+            "architecture": (
+                "CNN-BiLSTM-TemporalAttention+avg+max"
+                if not args.no_attention
+                else "CNN-BiLSTM-avg+max"
+            ),
         },
     )
     ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
     ckpt["calibrated_tau"] = tau
     ckpt["noise_override_threshold"] = noise_thr
     torch.save(ckpt, ckpt_path)
-    export_onnx(final_model, args.models_dir / "cardio_cnn_lstm.onnx", device=device)
-    export_onnx(final_model, args.models_dir / "cardio_model.onnx", device=device)
+    if args.export_onnx:
+        export_onnx(final_model, args.models_dir / "cardio_cnn_lstm.onnx", device=device)
+        export_onnx(final_model, args.models_dir / "cardio_model.onnx", device=device)
 
     report: dict[str, Any] = {
         "folds": args.folds,
+        "seed": args.seed,
+        "config": args.config_name,
         "epochs_budget": args.epochs,
         "chosen_epoch": best_epoch,
         "oof": {
@@ -358,12 +413,19 @@ def run_cv(args: argparse.Namespace) -> None:
             "fold_macro_f1_at_chosen": fold_macro_at_best,
         },
         "thresholds": {"tau_afib": tau, "tau_noise": noise_thr, "summary": cal_summary},
-        "test": {
-            "macro_f1": test_metrics["macro_f1"],
-            "recall_per_class": [float(v) for v in test_metrics["recall"]],
-            "pathology_recall": test_metrics["pathology_recall"],
-            "roc_auc": auc,
+        "recipe": {
+            "ema": not args.no_ema,
+            "attention": not args.no_attention,
+            "augmentation": not args.no_augment,
+            "lr": args.lr,
+            "weight_decay": args.weight_decay,
         },
+        "artifacts": {
+            "checkpoint": str(ckpt_path),
+            "oof_predictions": str(args.oof_predictions),
+            "train_dataset_sha256": sha256_file(args.train_npz),
+        },
+        "test": None,
         "elapsed_sec": time.time() - t_start,
     }
     args.report.parent.mkdir(parents=True, exist_ok=True)
@@ -374,8 +436,16 @@ def run_cv(args: argparse.Namespace) -> None:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Patient-grouped CV training for CardioClassifier.")
-    p.add_argument("--train-npz", type=Path, default=Path("data/processed/dataset_train_ext_v3.npz"))
-    p.add_argument("--test-npz", type=Path, default=Path("data/processed/dataset_test_ext_v3.npz"))
+    p.add_argument(
+        "--train-npz",
+        type=Path,
+        default=Path("data/processed/dataset_train_split_v2.npz"),
+    )
+    p.add_argument(
+        "--test-npz",
+        type=Path,
+        default=Path("data/processed/dataset_test_split_v2.npz"),
+    )
     p.add_argument("--folds", type=int, default=5)
     p.add_argument("--epochs", type=int, default=20)
     p.add_argument("--batch-size", type=int, default=64)
@@ -385,7 +455,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--models-dir", type=Path, default=Path("models/cv"))
     p.add_argument("--figures-dir", type=Path, default=Path("docs/figures/cv"))
     p.add_argument("--report", type=Path, default=Path("reports/cv_report.json"))
+    p.add_argument(
+        "--oof-predictions",
+        type=Path,
+        default=Path("models/cv/oof.parquet"),
+    )
+    p.add_argument(
+        "--test-predictions",
+        type=Path,
+        default=Path("models/cv/test.parquet"),
+    )
+    p.add_argument("--config-name", default="reference_old_final")
     p.add_argument("--cpu", action="store_true")
+    p.add_argument("--no-ema", action="store_true")
+    p.add_argument("--no-attention", action="store_true")
+    p.add_argument("--no-augment", action="store_true")
+    p.add_argument("--evaluate-only", action="store_true")
+    p.add_argument("--export-onnx", action="store_true")
     p.add_argument(
         "--calibrate-thresholds",
         action="store_true",

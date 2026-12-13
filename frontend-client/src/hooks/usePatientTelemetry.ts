@@ -34,6 +34,8 @@ interface TelemetryState {
   signalSource: string | null;
   samplesReceived: number;
   attentionSnapshot: AttentionSnapshot | null;
+  /** null — ще невідомо; false — модель не повертає ваги уваги. */
+  attentionAvailable: boolean | null;
 }
 
 const MAX_SEGMENTS = 60;
@@ -81,6 +83,7 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
     signalSource: null,
     samplesReceived: 0,
     attentionSnapshot: null,
+    attentionAvailable: null,
   });
 
   const onWindowReadyRef = useRef<((msg: ProcessedMessage) => void) | null>(null);
@@ -104,6 +107,7 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
       signalSource: null,
       samplesReceived: 0,
       attentionSnapshot: null,
+      attentionAvailable: null,
     });
 
     const unsubTelemetry = client.subscribe(telemetryDestination(telemetryToken), (body) => {
@@ -144,6 +148,11 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
           } else if (sourceChanged) {
             attentionSnapshot = null;
           }
+          // Висновок лише з вікон, де інференс відбувся (не заблоковані SQI).
+          const attentionAvailable =
+            windowReady && analysis && !analysis.alert_blocked
+              ? Boolean(analysis.attention_weights && analysis.attention_weights.length > 0)
+              : prev.attentionAvailable;
 
           return {
             ...prev,
@@ -154,6 +163,7 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
             signalSource: nextSource,
             samplesReceived,
             attentionSnapshot,
+            attentionAvailable,
             lastGt: windowReady
               ? analysis?.ground_truth_class ?? (sourceChanged ? null : prev.lastGt)
               : sourceChanged

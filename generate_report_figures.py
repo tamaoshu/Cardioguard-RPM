@@ -36,7 +36,7 @@ FIGURE_DPI: Final[int] = 300
 DEFAULT_OUT_DIR: Final[Path] = Path("docs/figures")
 DEFAULT_RAW_DIR: Final[Path] = Path("data/raw")
 DEFAULT_CHECKPOINT: Final[Path] = Path("models/model_best.pt")
-DEFAULT_TEST_NPZ: Final[Path] = Path("data/processed/dataset_test_ext_v3.npz")
+DEFAULT_TEST_NPZ: Final[Path] = Path("data/processed/dataset_test_split_v2.npz")
 DEFAULT_METRICS_JSON: Final[Path] = Path("reports/chapter3_metrics.json")
 
 REPORT_CLASS_LABELS: Final[tuple[str, ...]] = ("Normal", "Arrhythmia", "Noise")

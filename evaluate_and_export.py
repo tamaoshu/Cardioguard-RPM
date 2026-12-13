@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import time
@@ -27,6 +28,7 @@ from train import (
     PATHOLOGY_CLASS,
     ECGDataset,
     evaluate,
+    export_onnx,
     load_npz_dataset,
     predict_with_thresholds,
     set_seed,
@@ -35,8 +37,9 @@ from train import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_CHECKPOINT: Final[Path] = Path("models/model_best.pt")
-DEFAULT_ONNX: Final[Path] = Path("models/cardio_cnn_lstm.onnx")
-DEFAULT_TEST_NPZ: Final[Path] = Path("data/processed/dataset_test_ext_v3.npz")
+DEFAULT_ONNX: Final[Path] = Path("ai-dsp-service/models/cardio_cnn_lstm.onnx")
+DEFAULT_TEST_NPZ: Final[Path] = Path("data/processed/dataset_test_split_v2.npz")
+SPLIT_NAME: Final[str] = "split_v2"
 DEFAULT_REPORT: Final[Path] = Path("reports/chapter3_metrics.md")
 DEFAULT_JSON: Final[Path] = Path("reports/chapter3_metrics.json")
 WARMUP_RUNS: Final[int] = 20
@@ -304,6 +307,19 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     logger.info("Device: %s", device)
 
     model, tau, noise_thr = load_checkpoint(args.checkpoint, device)
+    if args.export_onnx:
+        ckpt_sha = hashlib.sha256(args.checkpoint.read_bytes()).hexdigest()
+        export_onnx(
+            model,
+            args.onnx,
+            device,
+            metadata={
+                "tau_arrhythmia": f"{tau:g}",
+                "tau_noise": f"{noise_thr:g}",
+                "checkpoint_sha256": ckpt_sha,
+                "split": SPLIT_NAME,
+            },
+        )
     X_test, y_test, _ = load_npz_dataset(args.test_npz)
     loader = DataLoader(
         ECGDataset(X_test, y_test, augment=False),
@@ -385,6 +401,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--warmup", type=int, default=WARMUP_RUNS)
     parser.add_argument("--runs", type=int, default=BENCH_RUNS)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--export-onnx",
+        action="store_true",
+        help="Export --checkpoint to --onnx (with thresholds in metadata) before benchmarking.",
+    )
     parser.add_argument(
         "--cpu",
         action="store_true",

@@ -280,6 +280,7 @@ def group_train_val_split(
         y_train: (N_train, ) - тренувальні мітки класів
 
     """
+    patient_groups = patient_groups_from_record_ids(record_ids)
     overall = np.bincount(y, minlength=NUM_CLASSES).astype(np.float64)
     overall /= overall.sum()
 
@@ -289,12 +290,12 @@ def group_train_val_split(
         splitter = GroupShuffleSplit(
             n_splits=1, test_size=test_size, random_state=random_state + trial
         )
-        train_idx, val_idx = next(splitter.split(X, y, groups=record_ids))
+        train_idx, val_idx = next(splitter.split(X, y, groups=patient_groups))
         val_counts = np.bincount(y[val_idx], minlength=NUM_CLASSES).astype(np.float64)
         val_dist = val_counts / max(val_counts.sum(), 1.0)
         dist = float(np.abs(val_dist - overall).sum())
         patients_ok = all(
-            np.unique(record_ids[val_idx][y[val_idx] == c]).size
+            np.unique(patient_groups[val_idx][y[val_idx] == c]).size
             >= SPLIT_MIN_PATIENTS_PER_CLASS
             for c in range(NUM_CLASSES)
         )
@@ -310,14 +311,23 @@ def group_train_val_split(
         "Group split: train windows=%d (patients=%d) | val windows=%d (patients=%d) | "
         "val class dist=%s vs overall=%s | min-patients-per-class rule %s",
         train_idx.size,
-        np.unique(record_ids[train_idx]).size,
+        np.unique(patient_groups[train_idx]).size,
         val_idx.size,
-        np.unique(record_ids[val_idx]).size,
+        np.unique(patient_groups[val_idx]).size,
         np.round(np.bincount(y[val_idx], minlength=NUM_CLASSES) / val_idx.size, 3),
         np.round(overall, 3),
         "met" if best_valid else "NOT met",
     )
     return X[train_idx], y[train_idx], X[val_idx], y[val_idx]
+
+
+def patient_groups_from_record_ids(record_ids: np.ndarray) -> np.ndarray:
+    """Map persisted record IDs to leakage-safe patient group IDs."""
+    groups = np.asarray(record_ids, dtype=np.int64).copy()
+    nstdb_mask = groups >= 20_000_000
+    groups[nstdb_mask] = (groups[nstdb_mask] - 20_000_000) // 100
+    groups[np.isin(groups, [201, 202])] = 201
+    return groups
 
 
 class WeightEMA:
@@ -514,62 +524,74 @@ class _OnnxAttentionExportWrapper(nn.Module):
         return self.model(x, return_attention=True)  # type: ignore[misc]
 
 
+ONNX_PARITY_TOL: Final[float] = 1e-4
+
+
 def export_onnx(
     model: nn.Module,
     onnx_path: Path,
     device: torch.device,
-) -> None:
+    *,
+    metadata: dict[str, str] | None = None,
+) -> float:
+    """Експорт у ONNX (opset 17) з перевіркою parity.
+
+    Модель з увагою дає виходи ``logits`` і ``attention``; модель без уваги —
+    лише ``logits`` (рівномірні ваги не експортуються як «увага»).
+    ``metadata`` записується в ``metadata_props`` графа.
+    Повертає максимальну абсолютну розбіжність виходів PyTorch і ONNX.
+    """
+    import onnx
+    import onnxruntime as ort
+
     onnx_path.parent.mkdir(parents=True, exist_ok=True)
     model.eval()
+    with_attention = bool(getattr(model, "use_attention", True))
     dummy = torch.randn(1, 1, WINDOW_SAMPLES, device=device)
-    export_model = _OnnxAttentionExportWrapper(model).to(device).eval()
+    export_model: nn.Module = (
+        _OnnxAttentionExportWrapper(model).to(device).eval() if with_attention else model
+    )
+    output_names = ["logits", "attention"] if with_attention else ["logits"]
+    dynamic_axes = {name: {0: "batch_size"} for name in ["input", *output_names]}
 
     torch.onnx.export(
         export_model,
         dummy,
         str(onnx_path),
         input_names=["input"],
-        output_names=["logits", "attention"],
-        dynamic_axes={
-            "input": {0: "batch_size"},
-            "logits": {0: "batch_size"},
-            "attention": {0: "batch_size"},
-        },
+        output_names=output_names,
+        dynamic_axes=dynamic_axes,
         opset_version=17,
         do_constant_folding=True,
         dynamo=False,
     )
-    logger.info("Exported ONNX to %s", onnx_path)
-
-    import onnx
-    import onnxruntime as ort
 
     onnx_model = onnx.load(str(onnx_path))
+    meta = {"use_attention": str(with_attention).lower(), **(metadata or {})}
+    del onnx_model.metadata_props[:]
+    for key, value in meta.items():
+        entry = onnx_model.metadata_props.add()
+        entry.key = str(key)
+        entry.value = str(value)
     onnx.checker.check_model(onnx_model)
+    onnx.save(onnx_model, str(onnx_path))
+    logger.info("Exported ONNX to %s (outputs=%s)", onnx_path, output_names)
 
     with torch.no_grad():
-        torch_logits, torch_attn = export_model(dummy)
-        torch_logits_np = torch_logits.detach().cpu().numpy()
-        torch_attn_np = torch_attn.detach().cpu().numpy()
-
+        torch_out = export_model(dummy)
+    torch_outs = list(torch_out) if isinstance(torch_out, tuple) else [torch_out]
     session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
     ort_outs = session.run(None, {"input": dummy.detach().cpu().numpy()})
-    if len(ort_outs) < 2:
-        raise RuntimeError(f"Expected 2 ONNX outputs, got {len(ort_outs)}")
-    max_diff_logits = float(np.max(np.abs(torch_logits_np - ort_outs[0])))
-    max_diff_attn = float(np.max(np.abs(torch_attn_np - ort_outs[1])))
-    if max_diff_logits >= 1e-4 or max_diff_attn >= 1e-4:
-        logger.warning(
-            "ONNX verification diffs logits=%.6g attention=%.6g",
-            max_diff_logits,
-            max_diff_attn,
-        )
-    else:
-        logger.info(
-            "ONNX verification OK | logits max abs diff=%.6g | attention max abs diff=%.6g",
-            max_diff_logits,
-            max_diff_attn,
-        )
+    if len(ort_outs) != len(output_names):
+        raise RuntimeError(f"Expected {len(output_names)} ONNX outputs, got {len(ort_outs)}")
+    max_diff = max(
+        float(np.max(np.abs(t.detach().cpu().numpy() - o)))
+        for t, o in zip(torch_outs, ort_outs)
+    )
+    if max_diff >= ONNX_PARITY_TOL:
+        raise RuntimeError(f"ONNX parity check failed: max abs diff={max_diff:.6g}")
+    logger.info("ONNX verification OK | max abs diff=%.6g", max_diff)
+    return max_diff
 
 def save_checkpoint(
     path: Path,
@@ -852,13 +874,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--train-npz",
         type=Path,
-        default=Path("data/processed/dataset_train.npz"),
+        default=Path("data/processed/dataset_train_split_v2.npz"),
         help="Training NPZ path",
     )
     parser.add_argument(
         "--test-npz",
         type=Path,
-        default=Path("data/processed/dataset_test.npz"),
+        default=Path("data/processed/dataset_test_split_v2.npz"),
         help="Held-out test NPZ path",
     )
     parser.add_argument("--epochs", type=int, default=40)

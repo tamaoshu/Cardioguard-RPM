@@ -354,7 +354,8 @@ export function PatientLiveView() {
             attentionSnapshot={telemetry.attentionSnapshot}
             samplesReceived={telemetry.samplesReceived}
             showFiltered={showFiltered}
-            showAttention={showAttention}
+            showAttention={showAttention && telemetry.attentionAvailable !== false}
+            attentionAvailable={telemetry.attentionAvailable !== false}
             onToggleFiltered={setShowFiltered}
             onToggleAttention={setShowAttention}
           />

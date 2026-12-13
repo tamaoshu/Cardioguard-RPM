@@ -81,21 +81,23 @@ def test_onnx_latency_budget() -> None:
     assert p50 < 25.0, f"p50 latency {p50:.2f} ms exceeds 25 ms budget"
 
 
-def test_onnx_attention_output() -> None:
+def test_deployed_model_is_final_config() -> None:
+    """Deployed ONNX = split_v2 FINAL_CONFIG: no attention, thresholds 0.10/0.70."""
     if not MODEL_PATH.is_file():
         pytest.skip(f"ONNX model missing: {MODEL_PATH}")
 
     import numpy as np
 
-    from app.inference_engine import ATTENTION_TIME_STEPS
-
     engine = CardioInferenceEngine(MODEL_PATH)
+    info = engine.describe()
+    assert info["split"] == "split_v2"
+    assert info["attention"] is False
+    assert engine.tau_arrhythmia == pytest.approx(0.10)
+    assert engine.tau_noise == pytest.approx(0.70)
+
     window = np.random.default_rng(0).normal(0.0, 1.0, size=(1, 1, 1000)).astype(
         np.float32
     )
     result = engine.predict(window)
-    assert result.attention_weights is not None
-    assert len(result.attention_weights) == ATTENTION_TIME_STEPS
-    weight_sum = float(np.sum(result.attention_weights))
-    assert abs(weight_sum - 1.0) < 1e-3
-    assert all(w >= 0.0 for w in result.attention_weights)
+    assert result.attention_weights is None
+    assert sum(result.probabilities.values()) == pytest.approx(1.0, abs=1e-6)

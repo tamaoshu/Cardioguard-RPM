@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from dataclasses import dataclass
-from typing import Final, Sequence
+from typing import Final, Literal, Sequence
 
 import numpy as np
 from scipy.signal import butter, find_peaks, sosfiltfilt, welch
+from scipy.stats import kurtosis
 
 FS: Final[int] = 100
 ORDER: Final[int] = 4
@@ -27,6 +28,13 @@ PEAK_DISTANCE: Final[int] = 33
 PEAK_HEIGHT: Final[float] = 0.5
 SQI_THRESHOLD: Final[float] = 0.45
 AMPLITUDE_CLIP: Final[float] = 5.0
+
+# Optional SQI modes. Default remains the legacy post-filter band-power ratio.
+SqiMode = Literal["post_filter", "pre_filter_ksqi"]
+SQI_MODE_POST_FILTER: Final[SqiMode] = "post_filter"
+SQI_MODE_PRE_FILTER_KSQI: Final[SqiMode] = "pre_filter_ksqi"
+# Youden threshold on OOF seed 42 (Noise vs rest); produced by analyze_sqi.py (docs/evaluation/README.md).
+KSQI_THRESHOLD_OOF: Final[float] = 1.9936138513636577
 
 def design_bandpass_sos(
     fs: float = FS,
@@ -114,6 +122,47 @@ def compute_sqi(
     band = float(np.sum(power[band_mask]))
     return float(np.clip(band / total, 0.0, 1.0))
 
+
+def compute_ksqi(window: np.ndarray) -> float:
+    """Kurtosis SQI on a raw (pre-inference-filter) window. Fisher, unbiased."""
+    arr = np.asarray(window, dtype=np.float64)
+    if arr.ndim != 1 or arr.size < 16:
+        return 0.0
+    if not np.isfinite(arr).all():
+        return 0.0
+    if float(np.std(arr)) < EPS:
+        return 0.0
+    return float(kurtosis(arr, fisher=True, bias=False))
+
+
+def map_ksqi_to_quality_score(
+    ksqi: float,
+    *,
+    threshold: float = KSQI_THRESHOLD_OOF,
+) -> float:
+    """Map kurtosis to a Java-compatible quality score in {0, 1}.
+
+    ``AlertService`` still compares ``sqi < 0.45``. Returning 0.0 / 1.0 keeps that
+    gate without changing ``cardioguard.alert.sqi-min``.
+    """
+    return 1.0 if float(ksqi) >= float(threshold) else 0.0
+
+
+def resolve_sqi(
+    *,
+    raw_window: np.ndarray,
+    filtered_window: np.ndarray,
+    mode: SqiMode = SQI_MODE_POST_FILTER,
+    ksqi_threshold: float = KSQI_THRESHOLD_OOF,
+) -> float:
+    if mode == SQI_MODE_PRE_FILTER_KSQI:
+        return map_ksqi_to_quality_score(
+            compute_ksqi(raw_window), threshold=ksqi_threshold
+        )
+    if mode != SQI_MODE_POST_FILTER:
+        raise ValueError(f"Unknown sqi_mode: {mode!r}")
+    return compute_sqi(filtered_window)
+
 @dataclass(frozen=True)
 class CardioMetrics:
     
@@ -189,13 +238,23 @@ class WindowResult:
 class ECGRingBuffer:
     
 
-    def __init__(self, capacity: int = CAPACITY) -> None:
+    def __init__(
+        self,
+        capacity: int = CAPACITY,
+        *,
+        sqi_mode: SqiMode = SQI_MODE_POST_FILTER,
+        ksqi_threshold: float = KSQI_THRESHOLD_OOF,
+    ) -> None:
         if capacity < WINDOW_SAMPLES:
             raise ValueError(f"capacity must be >= {WINDOW_SAMPLES}, got {capacity}")
+        if sqi_mode not in (SQI_MODE_POST_FILTER, SQI_MODE_PRE_FILTER_KSQI):
+            raise ValueError(f"Unknown sqi_mode: {sqi_mode!r}")
         self._capacity: int = int(capacity)
         self._buf: deque[float] = deque(maxlen=self._capacity)
         self._samples_since_inference: int = 0
         self._lock: asyncio.Lock = asyncio.Lock()
+        self._sqi_mode: SqiMode = sqi_mode
+        self._ksqi_threshold: float = float(ksqi_threshold)
         self._sos: np.ndarray = design_bandpass_sos(
             fs=FS, order=ORDER, f_low=F_LOW, f_high=F_HIGH
         )
@@ -287,12 +346,23 @@ class ECGRingBuffer:
 
         filtered = bandpass_filter(raw, fs=FS, sos=self._sos)
         window = filtered[TRANSIENT_SAMPLES:]
+        raw_window = raw[TRANSIENT_SAMPLES:]
         if window.shape[0] != WINDOW_SAMPLES:
             raise RuntimeError(
                 f"Expected trailing window of {WINDOW_SAMPLES}, got {window.shape[0]}"
             )
+        if raw_window.shape[0] != WINDOW_SAMPLES:
+            raise RuntimeError(
+                f"Expected raw trailing window of {WINDOW_SAMPLES}, "
+                f"got {raw_window.shape[0]}"
+            )
 
-        sqi = compute_sqi(window)
+        sqi = resolve_sqi(
+            raw_window=raw_window,
+            filtered_window=window,
+            mode=self._sqi_mode,
+            ksqi_threshold=self._ksqi_threshold,
+        )
         normalized = zscore_normalize(window).astype(np.float32)
         metrics = compute_cardio_metrics(normalized)
         tensor = normalized.reshape(1, 1, WINDOW_SAMPLES)

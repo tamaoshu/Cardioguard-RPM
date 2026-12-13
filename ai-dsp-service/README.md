@@ -1,22 +1,28 @@
 ﻿# ai-dsp-service
 
 Мікросервіс потокової обробки ЕКГ/ППГ: синтез або відтворення MIT-BIH,
-смуговий фільтр Баттерворта, SQI, HRV, класифікація CNN–BiLSTM–Attention
-(ONNX Runtime), публікація в Kafka та запис у InfluxDB.
+смуговий фільтр Баттерворта, SQI, HRV, класифікація CNN–BiLSTM (ONNX Runtime),
+публікація в Kafka та запис у InfluxDB.
 
 ## Модель
 
-У каталозі `models/` очікуються:
+`models/cardio_cnn_lstm.onnx` (версіонується) — FINAL_CONFIG, навчена на
+`splits/split_v2.json` без перетину пацієнтів:
 
-- `cardio_cnn_lstm.onnx` — основний граф інференсу
-- `model_best.pt` — контрольна точка PyTorch (для оцінки / експорту)
+- архітектура: CNN front-end → двошаровий BiLSTM → avg- і max-pooling →
+  лінійний класифікатор (3 класи), без шару уваги;
+- ONNX має лише вихід `logits`, тому `analysis.attention_weights = null`, і UI
+  смугу уваги не показує;
+- пороги рішення (Noise ≥ 0.70, інакше Arrhythmia ≥ 0.10, інакше Normal)
+  записані в `metadata_props` моделі; `inference_engine.py` читає їх звідти;
+- SHA-256 і параметри навчання — у `docs/evaluation/final_config.json`.
+  Фактичні значення показує `GET /health` → `model_info`.
 
-Архітектура: CNN front-end → двошаровий BiLSTM → additive Temporal Attention
-(контекст конкатенується з avg- і max-pooling) → лінійний класифікатор (3 класи).
-ONNX експортує `logits` і `attention` (T=125); ваги потрапляють у
-`analysis.attention_weights` для live-оверлею на фронті (upsample ×8).
-Метрики на held-out test set фіксуються у `reports/model_metrics.md` після
-запуску `python -m training.evaluate`.
+Перезапис моделі з checkpoint, з кореня репозиторію:
+
+```bash
+python evaluate_and_export.py --cpu --export-onnx --checkpoint <model_best.pt>
+```
 
 ## Запуск
 

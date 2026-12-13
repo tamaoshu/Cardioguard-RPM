@@ -1,0 +1,29 @@
+{
+  "config": "no_attention",
+  "selected_before_test_evaluation": true,
+  "selection": "highest mean OOF selection score over seeds 42-46",
+  "seed": 42,
+  "recipe": {
+    "ema": true,
+    "ema_decay": 0.999,
+    "attention": false,
+    "augmentation": true,
+    "folds": 5,
+    "epochs_budget": 20,
+    "chosen_epoch": 10,
+    "lr": 0.0003,
+    "weight_decay": 0.001
+  },
+  "decision_rule": "noise override, then arrhythmia threshold, else Normal",
+  "thresholds": {
+    "tau_arrhythmia": 0.1,
+    "tau_noise": 0.7,
+    "source": "seed 42 pooled OOF"
+  },
+  "split": "splits/split_v2.json",
+  "train_dataset_sha256": "a3d0ea76ff174dfe1ef4497b0c3de475f6cc2c0f880f746f7c09d16113795c04",
+  "test_dataset_sha256": "b8889780cd90b87b3e948bc12434aba7793ac7d4422aacc93a2c80f48316ec79",
+  "checkpoint_sha256": "3dde0e3fa9054c970ae03a07c4dad4228c70b98a0319d474d1575a0dbfd89a01",
+  "onnx": "ai-dsp-service/models/cardio_cnn_lstm.onnx",
+  "onnx_sha256": "b491c913666b3f2dd997f823c2574620ff2bc5410036ef1be4ee13479d07dfb4"
+}

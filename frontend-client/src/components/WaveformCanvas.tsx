@@ -14,6 +14,8 @@ interface Props {
   samplesReceived: number;
   showFiltered: boolean;
   showAttention: boolean;
+  /** false — модель не повертає ваги уваги: перемикач приховано. */
+  attentionAvailable?: boolean;
   onToggleFiltered: (next: boolean) => void;
   onToggleAttention: (next: boolean) => void;
 }
@@ -62,6 +64,7 @@ export function WaveformCanvas({
   samplesReceived,
   showFiltered,
   showAttention,
+  attentionAvailable = true,
   onToggleFiltered,
   onToggleAttention,
 }: Props) {
@@ -399,19 +402,21 @@ export function WaveformCanvas({
             <span className="inline-block h-px w-4 bg-wave-filtered" />
             {t("traceFiltered")}
           </label>
-          <label className="inline-flex cursor-pointer items-center gap-1.5">
-            <input
-              type="checkbox"
-              className="accent-ink"
-              checked={showAttention}
-              onChange={(e) => onToggleAttention(e.target.checked)}
-            />
-            <span
-              className={cn("inline-block h-2 w-3 rounded-sm")}
-              style={{ background: "rgba(232, 93, 4, 0.55)" }}
-            />
-            {t("traceAttention")}
-          </label>
+          {attentionAvailable && (
+            <label className="inline-flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                className="accent-ink"
+                checked={showAttention}
+                onChange={(e) => onToggleAttention(e.target.checked)}
+              />
+              <span
+                className={cn("inline-block h-2 w-3 rounded-sm")}
+                style={{ background: "rgba(232, 93, 4, 0.55)" }}
+              />
+              {t("traceAttention")}
+            </label>
+          )}
         </div>
       </div>
       <canvas ref={canvasRef} className="block w-full" aria-label="Waveform" />

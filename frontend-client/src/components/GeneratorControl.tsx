@@ -133,7 +133,7 @@ export function GeneratorControl({
             <span className="font-mono text-ink">{value.threshold.toFixed(2)}</span>
           </div>
           <Slider
-            min={0.2}
+            min={0.35}
             max={0.9}
             step={0.01}
             value={value.threshold}

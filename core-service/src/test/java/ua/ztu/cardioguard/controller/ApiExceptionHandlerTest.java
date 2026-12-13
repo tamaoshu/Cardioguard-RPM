@@ -29,6 +29,15 @@ class ApiExceptionHandlerTest {
     }
 
     @Test
+    void handleStatus_nullReason_usesStatusCodeString() {
+        ResponseStatusException ex = new ResponseStatusException(HttpStatus.NOT_FOUND);
+        ResponseEntity<Map<String, Object>> response = handler.handleStatus(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(response.getBody()).containsEntry("error", HttpStatus.NOT_FOUND.toString());
+    }
+
+    @Test
     void handleValidation_includesFieldErrors() {
         BindingResult bindingResult = mock(BindingResult.class);
         when(bindingResult.getFieldErrors()).thenReturn(List.of(

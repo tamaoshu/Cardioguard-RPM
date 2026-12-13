@@ -179,6 +179,67 @@ class AlertServiceEvaluateProcessedTest {
         assertThat(saved.get().isAcknowledged()).isFalse();
     }
 
+    @Test
+    void thetaBelowFloor_pBetweenThetaAndFloor_isNormal() {
+        patient.setAlertThreshold(0.20);
+        alertService.evaluateProcessed(
+                TestFixtures.processed(token, true, 0.90, false, 0.25, "ARRHYTHMIA"));
+        assertRisk("NORMAL");
+        verify(clinicalAlertRepository, never()).save(any());
+    }
+
+    @Test
+    void thetaBelowFloor_pAboveFloor_isCritical() {
+        patient.setAlertThreshold(0.20);
+        ProcessedMessage critical = TestFixtures.processed(
+                token, true, 0.90, false, 0.40, "ARRHYTHMIA");
+        alertService.evaluateProcessed(critical);
+        ArgumentCaptor<RiskStatusPayload> captor = ArgumentCaptor.forClass(RiskStatusPayload.class);
+        verify(telemetryWsService).publishRisk(captor.capture());
+        assertThat(captor.getValue().riskStatus()).isEqualTo("CRITICAL");
+        alertService.evaluateProcessed(critical);
+        verify(clinicalAlertRepository, times(1)).save(any(ClinicalAlert.class));
+    }
+
+    @Test
+    void pEqualsThetaAtFloor_isCritical() {
+        patient.setAlertThreshold(0.35);
+        alertService.evaluateProcessed(
+                TestFixtures.processed(token, true, 0.90, false, 0.35, "ARRHYTHMIA"));
+        assertRisk("CRITICAL");
+    }
+
+    @Test
+    void pEqualsTheta_isCritical() {
+        alertService.evaluateProcessed(
+                TestFixtures.processed(token, true, 0.90, false, 0.70, "ARRHYTHMIA"));
+        assertRisk("CRITICAL");
+    }
+
+    @Test
+    void predictedNoise_neverPersistsCriticalAlert() {
+        ProcessedMessage noise = TestFixtures.processed(
+                token, true, 0.90, false, 0.95, "NOISE");
+        alertService.evaluateProcessed(noise);
+        assertRisk("PRE_ALERT");
+        alertService.evaluateProcessed(noise);
+        verify(clinicalAlertRepository, never()).save(any());
+    }
+
+    @Test
+    void seriesBreak_betweenCriticalWindows_resetsCounter() {
+        ProcessedMessage critical = TestFixtures.processed(
+                token, true, 0.90, false, 0.85, "ARRHYTHMIA");
+        ProcessedMessage preAlert = TestFixtures.processed(
+                token, true, 0.90, false, 0.50, "ARRHYTHMIA");
+
+        alertService.evaluateProcessed(critical);
+        alertService.evaluateProcessed(preAlert);
+        alertService.evaluateProcessed(critical);
+
+        verify(clinicalAlertRepository, never()).save(any());
+    }
+
     private void assertRisk(String expected) {
         ArgumentCaptor<RiskStatusPayload> captor = ArgumentCaptor.forClass(RiskStatusPayload.class);
         verify(telemetryWsService).publishRisk(captor.capture());

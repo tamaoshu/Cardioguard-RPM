@@ -50,13 +50,14 @@ data/processed/
 data/external/
 *.npz
 
-# Model weights (see README for local placement)
+# Model weights: only the deployed ONNX is tracked (see ai-dsp-service/README.md)
 models/*.onnx
 models/*.pt
 models/*.pth
 ai-dsp-service/models/*.onnx
 ai-dsp-service/models/*.pt
 ai-dsp-service/models/*.pth
+!ai-dsp-service/models/cardio_cnn_lstm.onnx
 !ai-dsp-service/models/.gitkeep
 !models/.gitkeep
 
@@ -78,3 +79,7 @@ core-service/target/
 
 # Load-test exports
 load-tests/results/
+
+# Outputs of evaluation scripts (summary lives in docs/evaluation/)
+results_new/
+
