@@ -408,3 +408,64 @@
   `mvn -f core-service verify` → 137 passed. Деталі:
   `results_new/versions/spring_boot_bump.md`.
 
+## Сесія 8 — тривоги v2 і ансамбль (офлайн)
+
+Статус: **ЗРОБЛЕНО** (Java-порт hysteresis пропущено)
+
+### Що перевіряли
+
+- Офлайн-сітка legacy vs гістерезис+refractory на
+  `results_new/sqi/windows_{oof,test}.parquet` (seed 42).
+- Ансамбль 5 seed `no_attention` + температурне калібрування;
+  потім повтор сітки тривог на каліброваних p.
+- Нового навчання / інференсу / Docker / k6 не було.
+- Правила до тесту: `results_new/alarm_v2/selection_rule_{A,B}.md`.
+
+### Ключові числа (експеримент A)
+
+Джерела: `alarm_v2/chosen_configs.json`, `test_eval.csv`, `bootstrap.csv`.
+
+- legacy обрано на OOF: θ=0.5, K=2, SQI=none; sens `0.7025`,
+  FA/год `99.20`.
+- hysteresis: **жодна** OOF-точка не досягла sens ≥ 0.70
+  (макс. `0.6408`); діагностика FA/год `16.25`.
+- Тест: legacy sens `0.8547` / FA/год `24.95`; діагн. hysteresis
+  sens `0.7785` / FA/год `14.24`.
+- Bootstrap FA ratio нова/legacy: `0.553` CI `[0.338; 0.726]`;
+  Δ sens: `−0.075` CI `[−0.096; −0.045]`.
+- Висновок: за протоколом покращення **не підтверджено** (немає
+  допустимої hysteresis-точки з sens ≥ 0.70 на OOF).
+
+### Ключові числа (експеримент B)
+
+Джерела: `alarm_v2/ensemble_thresholds.json`, `ensemble_metrics.csv`,
+`ensemble_bootstrap.csv`.
+
+- T = `1.3933`; пороги ансамблю лишились `0.50/0.50` (floor не виконано).
+- Test Macro F1: seed42 `0.8723`; mean-of-5 `0.8720`; ensemble
+  `0.8927`; ensemble+T `0.8920`.
+- Bootstrap (ensemble − mean-of-5): Δ F1 `+0.021` CI
+  `[−0.010; 0.055]` (містить 0); Δ AUC `+0.0033` CI
+  `[0.0018; 0.0051]`.
+- Калібрування покращило OOF NLL/ECE, але на тесті NLL/ECE гірші за
+  сирий ансамбль.
+
+### B2 і Java
+
+- Сітка на каліброваному ансамблі: знову hysteresis без sens ≥ 0.70;
+  артефакти `alarm_v2/alarm_ensemble_*`.
+- Java `AlertService` з прапорцем hysteresis: **не реалізовано**
+  (умова покращення FA при sens ≥ 0.70 на OOF не виконана).
+
+### Артефакти
+
+- Каталог: `results_new/alarm_v2/` (`README.md`, engine, runners,
+  CSV/JSON/PNG).
+- Pytest: `tests/test_alarm_engine.py` (8 passed).
+
+### Що не зроблено
+
+- Порт hysteresis у Java / `mvn test`.
+- Нове навчання, інференс, Docker, k6.
+- Push у remote.
+
