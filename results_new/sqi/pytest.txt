@@ -1,3 +1,0 @@
-Root suite: 67 passed, 1 warning
-ai-dsp-service: 46 passed, 1 warning, coverage 85.90%
-Recorded: 2026-12-12 (Session 3 / SQI)

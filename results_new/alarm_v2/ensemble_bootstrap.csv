@@ -1,3 +1,0 @@
-metric,mean,ci95_low,ci95_high,n_valid,n_skipped,bootstrap_samples,bootstrap_seed,n_patient_groups,comparison
-macro_f1_diff,0.021015713364770826,-0.010066536764428969,0.05511898688512839,1000,0,1000,20261212,26,ensemble_minus_mean_of_5_seeds
-macro_auc_diff,0.00329618370398339,0.0018260748616920313,0.005076590422266294,1000,0,1000,20261212,26,ensemble_minus_mean_of_5_seeds
