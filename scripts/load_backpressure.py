@@ -1,5 +1,3 @@
-"""Backpressure queue load with absolute-rate pacing."""
-
 from __future__ import annotations
 
 import argparse
@@ -222,6 +220,7 @@ def run_scenario(
     producer_hz_fn: Callable[[float], float],
     nominal_producer_hz: float,
     title: str,
+    out_dir: Path = PERF_DIR,
 ) -> dict[str, Any]:
     result = asyncio.run(
         _run_load(
@@ -232,7 +231,7 @@ def run_scenario(
             nominal_producer_hz=nominal_producer_hz,
         )
     )
-    out = PERF_DIR
+    out = out_dir
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{name}.json").write_text(
         json.dumps(_serializable(result), indent=2), encoding="utf-8"
@@ -258,6 +257,7 @@ def main() -> None:
         default="both",
     )
     parser.add_argument("--maxsize", type=int, default=200)
+    parser.add_argument("--out-dir", type=Path, default=PERF_DIR)
     args = parser.parse_args()
 
     if args.scenario in ("60_20", "both"):
@@ -269,6 +269,7 @@ def main() -> None:
             producer_hz_fn=lambda _t: 60.0,
             nominal_producer_hz=60.0,
             title="Backpressure 60 Hz produce / 20 Hz consume (20 s)",
+            out_dir=args.out_dir,
         )
 
     if args.scenario in ("ramp_10_30", "both"):
@@ -284,6 +285,7 @@ def main() -> None:
             producer_hz_fn=ramp,
             nominal_producer_hz=20.0,  # average of 10 then 30
             title="Backpressure ramp producer 10→30 Hz / consumer 10 Hz (30 s)",
+            out_dir=args.out_dir,
         )
 
 

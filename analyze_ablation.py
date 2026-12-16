@@ -194,16 +194,18 @@ def _patient_confusions(
 
 
 def analyze(
+    in_dir: Path,
     out_dir: Path,
     seeds: list[int],
     *,
     bootstrap_samples: int,
     bootstrap_seed: int,
 ) -> None:
-    selection = json.loads((out_dir / "selection.json").read_text(encoding="utf-8"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    selection = json.loads((in_dir / "selection.json").read_text(encoding="utf-8"))
     views = _views(selection)
-    _write_run_manifest(out_dir, seeds)
-    base = _load_frame(out_dir, "reference_old_final", seeds[0], "test")
+    _write_run_manifest(in_dir, out_dir, seeds)
+    base = _load_frame(in_dir, "reference_old_final", seeds[0], "test")
     groups = sorted(base["patient_group"].astype(str).unique())
     if len(groups) != 26:
         raise ValueError(f"Expected 26 held-out patient groups, got {len(groups)}")
@@ -216,7 +218,7 @@ def analyze(
         metric_by_view[view.name] = {}
         confusion_by_view[view.name] = {}
         for seed in seeds:
-            frame = _load_frame(out_dir, view.source_config, seed, "test")
+            frame = _load_frame(in_dir, view.source_config, seed, "test")
             if not frame[identity_columns].equals(base[identity_columns]):
                 raise ValueError(
                     f"Test rows differ for view={view.name}, seed={seed}; "
@@ -338,8 +340,8 @@ def analyze(
         out_dir / "pairwise_diffs.csv", index=False
     )
 
-    _write_threshold_analysis(out_dir, seeds)
-    _write_cv_vs_test(out_dir, seeds[0])
+    _write_threshold_analysis(in_dir, out_dir, seeds)
+    _write_cv_vs_test(in_dir, out_dir, seeds[0])
     provenance = {
         "seeds": seeds,
         "bootstrap_unit": "patient_group",
@@ -370,7 +372,7 @@ def analyze(
     )
 
 
-def _write_run_manifest(out_dir: Path, seeds: list[int]) -> None:
+def _write_run_manifest(in_dir: Path, out_dir: Path, seeds: list[int]) -> None:
     rows: list[dict[str, object]] = []
     for config in (
         "reference_old_final",
@@ -379,7 +381,7 @@ def _write_run_manifest(out_dir: Path, seeds: list[int]) -> None:
         "no_augmentation",
     ):
         for seed in seeds:
-            run_dir = out_dir / "runs" / config / f"seed_{seed}"
+            run_dir = in_dir / "runs" / config / f"seed_{seed}"
             report = json.loads(
                 (run_dir / "report.json").read_text(encoding="utf-8")
             )
@@ -420,12 +422,12 @@ def _write_run_manifest(out_dir: Path, seeds: list[int]) -> None:
     pd.DataFrame(rows).to_csv(out_dir / "run_manifest.csv", index=False)
 
 
-def _write_threshold_analysis(out_dir: Path, seeds: list[int]) -> None:
+def _write_threshold_analysis(in_dir: Path, out_dir: Path, seeds: list[int]) -> None:
     rows: list[dict[str, object]] = []
     example: dict[str, object] | None = None
     for split in ("oof", "test"):
         for seed in seeds:
-            frame = _load_frame(out_dir, "reference_old_final", seed, split)
+            frame = _load_frame(in_dir, "reference_old_final", seed, split)
             probabilities = _probabilities(frame)
             argmax = probabilities.argmax(axis=1)
             rules = {
@@ -499,11 +501,11 @@ def _write_threshold_analysis(out_dir: Path, seeds: list[int]) -> None:
     )
 
 
-def _write_cv_vs_test(out_dir: Path, seed: int) -> None:
+def _write_cv_vs_test(in_dir: Path, out_dir: Path, seed: int) -> None:
     rows: list[dict[str, object]] = []
     summaries: dict[str, dict[str, float]] = {}
     for split in ("oof", "test"):
-        frame = _load_frame(out_dir, "reference_old_final", seed, split)
+        frame = _load_frame(in_dir, "reference_old_final", seed, split)
         probabilities = _probabilities(frame)
         y_pred = probabilities.argmax(axis=1)
         y_true = frame["y_true"].to_numpy(dtype=np.int64)
@@ -570,6 +572,12 @@ def _write_cv_vs_test(out_dir: Path, seed: int) -> None:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--in-dir",
+        type=Path,
+        default=None,
+        help="Optional read-only input directory containing selection.json and runs/ (defaults to --out-dir).",
+    )
+    parser.add_argument(
         "--out-dir",
         type=Path,
         default=ROOT / "results_new" / "ablation",
@@ -578,7 +586,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--bootstrap-samples", type=int, default=1000)
     parser.add_argument("--bootstrap-seed", type=int, default=20261212)
     args = parser.parse_args(argv)
+    in_dir = args.in_dir if args.in_dir is not None else args.out_dir
     analyze(
+        in_dir,
         args.out_dir,
         args.seeds,
         bootstrap_samples=args.bootstrap_samples,

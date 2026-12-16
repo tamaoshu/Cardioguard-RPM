@@ -561,6 +561,7 @@ def generate_all(
     metrics_json: Path = DEFAULT_METRICS_JSON,
     checkpoint: Path = DEFAULT_CHECKPOINT,
     test_npz: Path = DEFAULT_TEST_NPZ,
+    include_attention: bool = False,
 ) -> dict[str, Path]:
     _apply_academic_style()
     out = _ensure_out_dir(out_dir)
@@ -574,12 +575,13 @@ def generate_all(
             checkpoint=checkpoint,
             test_npz=test_npz,
         ),
-        "attention_overlay": generate_attention_overlay(
+    }
+    if include_attention:
+        paths["attention_overlay"] = generate_attention_overlay(
             out / "attention_overlay.png",
             checkpoint=checkpoint,
             test_npz=test_npz,
-        ),
-    }
+        )
     try:
         paths["backpressure_latency"] = generate_backpressure_latency(
             out / "backpressure_latency.png"
@@ -605,6 +607,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT)
     parser.add_argument("--test-npz", type=Path, default=DEFAULT_TEST_NPZ)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--include-attention",
+        action="store_true",
+        default=False,
+        help="Also generate attention_overlay.png (disabled by default).",
+    )
     return parser.parse_args(argv)
 
 def main(argv: list[str] | None = None) -> None:
@@ -620,6 +628,7 @@ def main(argv: list[str] | None = None) -> None:
         metrics_json=args.metrics_json,
         checkpoint=args.checkpoint,
         test_npz=args.test_npz,
+        include_attention=args.include_attention,
     )
     print("Generated figures:")
     for key, path in paths.items():

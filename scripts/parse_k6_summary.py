@@ -1,5 +1,3 @@
-"""Parse k6 --summary-export JSON into per-endpoint latency table."""
-
 from __future__ import annotations
 
 import argparse
@@ -35,25 +33,20 @@ def extract(path: Path, scenario: str) -> pd.DataFrame:
     data = json.loads(path.read_text(encoding="utf-8"))
     rows = []
     metrics = data.get("metrics", {})
+    http_fail_val = metrics.get("http_req_failed", {})
+    http_fail_rate = (http_fail_val.get("values", http_fail_val) or {}).get("value")
     for key, payload in metrics.items():
-        if not key.startswith("http_req_duration"):
+        if key.startswith("http_req_duration"):
+            name = "http_req_duration"
+            if "{name:" in key:
+                name = key.split("{name:")[1].rstrip("}")
+            row = row_from_http(name, payload)
+        elif key in ("soap_report_duration_ms", "stomp_connect_ms", "stomp_first_telemetry_ms"):
+            row = row_from_http(key, payload)
+        else:
             continue
-        # key like http_req_duration{name:patients_list}
-        name = "http_req_duration"
-        if "{name:" in key:
-            name = key.split("{name:")[1].rstrip("}")
-        row = row_from_http(name, payload)
         row["scenario"] = scenario
-        avg = row["avg_ms"]
-        p95 = row["p95_ms"]
-        row["avg_le_p95"] = (
-            avg is not None and p95 is not None and float(avg) <= float(p95) + 1e-9
-        )
-        rows.append(row)
-    # custom soap trend
-    if "soap_report_duration_ms" in metrics:
-        row = row_from_http("soap_report_duration_ms", metrics["soap_report_duration_ms"])
-        row["scenario"] = scenario
+        row["http_req_failed_rate"] = http_fail_rate
         avg = row["avg_ms"]
         p95 = row["p95_ms"]
         row["avg_le_p95"] = (
@@ -64,15 +57,35 @@ def extract(path: Path, scenario: str) -> pd.DataFrame:
 
 
 def main() -> None:
-    frames = [
-        extract(PERF / "k6_doctor_api_summary.json", "doctor_api"),
-        extract(PERF / "k6_soap_report_summary.json", "soap_report"),
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--in-dir", type=Path, default=PERF)
+    parser.add_argument("--out-dir", type=Path, default=PERF)
+    args = parser.parse_args()
+    in_dir = args.in_dir
+    out_dir = args.out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    candidates = [
+        ("k6_smoke_summary.json", "smoke"),
+        ("k6_doctor_api_summary.json", "doctor_api"),
+        ("k6_live_monitoring_summary.json", "live_monitoring"),
+        ("k6_soap_report_summary.json", "soap_report"),
+        ("k6_auth_login_summary.json", "auth_login"),
     ]
-    auth_path = PERF / "k6_auth_login_summary.json"
-    if auth_path.is_file():
-        frames.append(extract(auth_path, "auth_login"))
+    frames = []
+    skipped: list[str] = []
+    for filename, scenario in candidates:
+        p = in_dir / filename
+        if p.is_file():
+            df = extract(p, scenario)
+            if not df.empty:
+                frames.append(df)
+        else:
+            skipped.append(f"{scenario} ({filename} missing)")
+    if not frames:
+        raise FileNotFoundError(f"No k6 summary JSON files found in {in_dir}")
     table = pd.concat(frames, ignore_index=True)
-    table.to_csv(PERF / "k6_latency_by_endpoint.csv", index=False)
+    table.to_csv(out_dir / "k6_latency_by_endpoint.csv", index=False)
 
     nfr_rows = table.loc[table["endpoint"].isin(
         ["patients_list", "patient_detail", "patient_alerts", "auth_login"]
@@ -93,13 +106,15 @@ def main() -> None:
         lines.append(
             f"- `{r['endpoint']}`: p95={p95} ms → {'PASS' if ok else 'FAIL'}"
         )
+    if skipped:
+        lines.extend(["", "## Skipped scenarios", "", *[f"- {s}" for s in skipped]])
     if not (table["avg_le_p95"].fillna(False).all()):
         lines.append("")
         lines.append("WARNING: some groups have avg > p95 (check export).")
     else:
         lines.append("")
         lines.append("All groups satisfy avg ≤ p95.")
-    (PERF / "k6_table.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out_dir / "k6_table.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(table.to_string(index=False))
 
 
