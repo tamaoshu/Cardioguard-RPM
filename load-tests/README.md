@@ -6,9 +6,10 @@
 
 ## Середовище
 
-1. Підняти Compose (`core` `:8080`, `ai-dsp` `:8081`, Redpanda, Postgres, Influx).
+1. Підняти Compose із dev-override, щоб відкрити порти `core` (`:8080`) та `ai-dsp` (`:8081`):
+   `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build`
 2. Встановити k6 ([документація](https://grafana.com/docs/k6/latest/set-up/install-k6/)).
-3. Базовий URL API: `http://localhost:8080` (або nginx `:3000`, якщо проксує `/api` і `/ws`).
+3. Базовий URL API: `http://localhost:8080` (або nginx `http://localhost`, якщо проксує `/api` і `/ws`).
 
 Демо-обліковий запис (seed):
 
@@ -101,12 +102,7 @@ k6 run --summary-export=load-tests/results/smoke.json load-tests/k6/scenarios/sm
 
 - Kafka-топики з **1 partition** — один consumer у `core-service`.
 - STOMP **SimpleBroker** in-memory — fan-out у межах одного JVM.
-- `/ws/**` без JWT — сценарій міряє throughput підписок, не ACL на WebSocket.
+- `/ws/**` **вимагає JWT** (`?access_token=<accessToken>`). Поточні k6-сценарії `live_monitoring.js` / `lib/stomp.js` підключаються до `WS_URL` без `access_token`, тож для актуального стенда токен потрібно передавати в URL.
 - SOAP залежить від Ollama (`qwen2.5:14b`) — довгі таймаути, окремий прогін.
-- Edge ingest (`ws://…:8081/ws/telemetry/{token}`) у цій ітерації k6 **не** покритий; внутрішній generator + SessionManager достатні для multi-patient REST/STOMP.
+- Edge ingest (`ws://…:8081/ws/telemetry/{token}`, вимагає HMAC `exp`+`sig`) у цій ітерації k6 **не** покритий; внутрішній generator + SessionManager достатні для multi-patient REST/STOMP.
 - DSP має **`MAX_SESSIONS` (дефолт 16)**. `doctor_api` після create→START одразу шле `STOP_GENERATOR`, щоб не забити ліміт. Якщо `live_monitoring` падає з «DSP at MAX_SESSIONS» — `docker restart cardioguard-ai-dsp`.
-
-## Що доводить SessionManager
-
-1. `doctor_api`: `POST /api/patients` → `POST /api/telemetry/{id}/control` `START_GENERATOR` з `accepted: true` для **нового** random `telemetryToken`.
-2. `live_monitoring` + `MULTI_PATIENT=true`: START для кількох seed-пацієнтів і отримання MESSAGE на різних `/topic/telemetry.{token}`.

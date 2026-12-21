@@ -7,7 +7,7 @@ SPA CardioGuard-RPM (React 19, TypeScript, Vite, Tailwind).
 
 ## Локальний запуск (dev)
 
-Потрібен запущений `core-service` на `:8080` (наприклад через `docker compose up`).
+Потрібен запущений `core-service` на `:8080` (наприклад, через `docker compose -f docker-compose.yml -f docker-compose.dev.yml up`).
 
 ```bash
 npm install
@@ -35,4 +35,4 @@ npm run build
 docker compose up --build frontend-client
 ```
 
-UI: http://localhost:3000
+UI: http://localhost (порт `${FRONTEND_PORT:-80}`)
