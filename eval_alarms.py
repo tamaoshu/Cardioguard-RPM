@@ -1,10 +1,3 @@
-"""Offline risk-automaton replay and alarm metrics.
-
-Replays AlertService logic on saved per-window probabilities. Does not run
-inference. Operating-point selection uses OOF ``source=all`` only, after
-``docs/evaluation/alarm_selection_rule.md`` (fixed before test) exists.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -55,7 +48,6 @@ def record_source(record_id: int) -> str:
 
 
 def mapped_ksqi_score(ksqi: float, *, threshold: float) -> float:
-    """Map kurtosis to Java-compatible {0, 1} quality."""
     if not np.isfinite(ksqi):
         return 0.0
     return 1.0 if float(ksqi) >= float(threshold) else 0.0
@@ -71,7 +63,6 @@ def classify_risk_session4(
     pre_alert_floor: float = PRE_ALERT_FLOOR,
     sqi_min: float = SQI_MIN,
 ) -> RiskStatus:
-    """Mirror AlertService after Session-4 priority / Noise veto fix."""
     if sqi_barrier and float(sqi) < float(sqi_min):
         return "UNRELIABLE"
     if predicted_noise:
@@ -105,15 +96,15 @@ def predicted_noise_mask(
 @dataclass(frozen=True)
 class Episode:
     record_id: int
-    start_idx: int  # inclusive index into sorted record arrays
-    end_idx: int  # inclusive
+    start_idx: int
+    end_idx: int
     t0_sec: float
 
 
 @dataclass(frozen=True)
 class AlertEvent:
     record_id: int
-    trigger_pos: int  # index into sorted record arrays
+    trigger_pos: int
     t_alert_sec: float
     in_episode: bool
 
@@ -141,9 +132,6 @@ def _episodes_for_record(
             continue
         j = i
         while j + 1 < n and int(y_true[j + 1]) == LABEL_ARR:
-            # Episode is maximal consecutive Arrhythmia labels in sorted order;
-            # hop gaps still split clinically contiguous time but keep the
-            # label-series definition required by the protocol.
             next_ok = int(window_starts[j + 1]) == int(window_starts[j]) + expected_step_orig(
                 int(fs_values[j])
             ) and int(fs_values[j + 1]) == int(fs_values[j])
@@ -233,7 +221,6 @@ def replay_record(
         prev_start = start
         prev_fs = fs
 
-    # Detection latency: first alert whose trigger window lies inside episode.
     latencies: list[float] = []
     for ep in episodes:
         first = None
@@ -399,7 +386,6 @@ def evaluate_grid_on_frame(
 
 
 def select_operating_point(oof_all: pd.DataFrame) -> dict[str, object]:
-    """Apply selection_rule.md on OOF source=all rows."""
     grid = oof_all.loc[
         (oof_all["split"] == "oof") & (oof_all["source"] == "all")
     ].copy()
@@ -408,7 +394,6 @@ def select_operating_point(oof_all: pd.DataFrame) -> dict[str, object]:
 
     candidates = grid.loc[grid["episode_sensitivity"] >= 0.90].copy()
     if candidates.empty:
-        # Diagnostic only — rule is not relaxed.
         ranked = grid.sort_values(
             by=["episode_sensitivity", "false_alerts_per_hour", "k", "theta"],
             ascending=[False, True, True, False],
@@ -426,8 +411,6 @@ def select_operating_point(oof_all: pd.DataFrame) -> dict[str, object]:
             "diagnostic_false_alerts_per_hour": float(best["false_alerts_per_hour"]),
         }
 
-    # Sort: min FA/hour, then smaller K, then larger theta; among remaining
-    # ties prefer pre_filter_ksqi over none (rule steps 2–5).
     candidates = candidates.copy()
     candidates["_sqi_rank"] = candidates["sqi_mode"].map(
         {"pre_filter_ksqi": 0, "none": 1}
@@ -653,7 +636,6 @@ def write_readme(
                 "",
             ]
         )
-        # Report diagnostic metrics for transparency (not a selected point).
         for split in ("oof", "test"):
             for source in ("all", "AFDB"):
                 hit = metrics.loc[
@@ -784,7 +766,6 @@ def main() -> None:
     op_path.write_text(json.dumps(operating, indent=2), encoding="utf-8")
     logger.info("Wrote %s (selected=%s)", op_path, operating.get("selected"))
 
-    # Test grid only after operating point is written.
     logger.info("Evaluating TEST grid (report only)...")
     test_rows = []
     for source in REPORT_SOURCES:
@@ -812,7 +793,6 @@ def main() -> None:
             ignore_index=True,
         )
     else:
-        # Still emit latency for diagnostic point so plots/README stay useful.
         theta = float(operating["diagnostic_theta"])
         k = int(operating["diagnostic_k"])
         sqi_mode = str(operating["diagnostic_sqi_mode"])

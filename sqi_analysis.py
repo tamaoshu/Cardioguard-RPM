@@ -1,5 +1,3 @@
-"""SQI variants, risk-automaton replay, and helpers for the Session-3 audit."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -11,7 +9,6 @@ from scipy.stats import kurtosis
 
 from preprocess_data import FS_TARGET, STEP_SAMPLES, ZSCORE_EPS, zscore_normalize
 
-# Production generator peak target (ai-dsp-service/app/generator.py).
 MITBIH_TARGET_PEAK: float = 1.5
 SQI_THRESHOLD: float = 0.45
 DEFAULT_THETA: float = 0.70
@@ -22,7 +19,6 @@ RiskStatus = Literal["UNRELIABLE", "NORMAL", "PRE_ALERT", "CRITICAL"]
 
 
 def peak_normalize(signal: np.ndarray, target_peak: float = MITBIH_TARGET_PEAK) -> np.ndarray:
-    """Match the production MIT-BIH amplitude scaling used by the live generator."""
     arr = np.asarray(signal, dtype=np.float64)
     demeaned = arr - float(np.mean(arr))
     peak = float(np.max(np.abs(demeaned))) if demeaned.size else 0.0
@@ -38,7 +34,6 @@ def band_power_ratio(
     f_low: float = 0.5,
     f_high: float = 8.0,
 ) -> float:
-    """Welch power fraction in ``[f_low, f_high]`` without the amplitude hard-zero."""
     arr = np.asarray(window, dtype=np.float64)
     if arr.ndim != 1 or arr.size < 16 or not np.isfinite(arr).all():
         return 0.0
@@ -59,7 +54,6 @@ def compute_sqi_with_clip(
     f_high: float = 8.0,
     amplitude_clip: float = 5.0,
 ) -> float:
-    """Replica of ``ai-dsp-service.app.dsp_pipeline.compute_sqi`` (formula 2.2)."""
     arr = np.asarray(window, dtype=np.float64)
     if arr.ndim != 1 or arr.size < 16:
         return 0.0
@@ -71,7 +65,6 @@ def compute_sqi_with_clip(
 
 
 def compute_ksqi(window: np.ndarray) -> float:
-    """Kurtosis-based SQI (Fisher definition; normal ≈ 0)."""
     arr = np.asarray(window, dtype=np.float64)
     if arr.ndim != 1 or arr.size < 16 or not np.isfinite(arr).all():
         return 0.0
@@ -81,7 +74,6 @@ def compute_ksqi(window: np.ndarray) -> float:
 
 
 def expected_step_orig(fs: int) -> int:
-    """Nominal original-sample stride between consecutive 2 s hops."""
     return int(np.rint(STEP_SAMPLES * float(fs) / float(FS_TARGET)))
 
 
@@ -98,7 +90,6 @@ def classify_risk(
     theta: float = DEFAULT_THETA,
     pre_alert_floor: float = DEFAULT_PRE_ALERT_FLOOR,
 ) -> RiskStatus:
-    """Mirror ``AlertService.classifyRisk`` (Java) plus optional SQI gate."""
     if sqi_barrier and float(sqi) < float(sqi_min):
         return "UNRELIABLE"
     if float(p_arrhythmia) < float(pre_alert_floor):
@@ -130,13 +121,6 @@ def replay_false_noise_alerts(
     pre_alert_floor: float = DEFAULT_PRE_ALERT_FLOOR,
     noise_label: int = 2,
 ) -> AlertReplayResult:
-    """Replay consecutive-CRITICAL logic on one record stream.
-
-    A false Noise alert fires when the automaton persists an alert (streak reaches
-    ``k``) and every window in that streak has ``y_true == Noise``. Gaps larger
-    than one expected hop reset the streak, matching non-contiguous streaming.
-    After a persisted alert the streak resets (Java ``counter.set(0)``).
-    """
     if k < 1:
         raise ValueError(f"k must be >= 1, got {k}")
     n = len(window_starts)
@@ -194,7 +178,6 @@ def replay_false_noise_alerts(
 
 
 def youden_threshold(scores: np.ndarray, y_noise: np.ndarray) -> float:
-    """Pick a single threshold on OOF only (Noise positive) via Youden's J."""
     from sklearn.metrics import roc_curve
 
     scores = np.asarray(scores, dtype=np.float64)
@@ -216,7 +199,6 @@ def noise_roc_auc(scores: np.ndarray, y_true: np.ndarray, *, noise_label: int = 
     scores = np.asarray(scores, dtype=np.float64)
     if np.unique(y_noise).size < 2:
         return float("nan")
-    # Higher score = better quality; Noise should score lower → use -score.
     return float(roc_auc_score(y_noise, -scores))
 
 

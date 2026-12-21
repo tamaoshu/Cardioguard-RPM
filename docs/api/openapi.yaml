@@ -66,9 +66,6 @@ tags:
     description: Зовнішній ingest сирого ECG (ai-dsp-service)
 
 paths:
-  # ---------------------------------------------------------------------------
-  # core-service — Auth
-  # ---------------------------------------------------------------------------
   /api/auth/login:
     servers:
       - url: http://localhost:8080
@@ -147,9 +144,6 @@ paths:
         '200':
           description: Cookie очищено (тіло порожнє)
 
-  # ---------------------------------------------------------------------------
-  # core-service — Patients
-  # ---------------------------------------------------------------------------
   /api/patients:
     servers:
       - url: http://localhost:8080
@@ -288,9 +282,6 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
 
-  # ---------------------------------------------------------------------------
-  # core-service — Alerts
-  # ---------------------------------------------------------------------------
   /api/patients/{patientId}/alerts:
     servers:
       - url: http://localhost:8080
@@ -340,9 +331,6 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
 
-  # ---------------------------------------------------------------------------
-  # core-service — Telemetry control
-  # ---------------------------------------------------------------------------
   /api/telemetry/{patientId}/control:
     servers:
       - url: http://localhost:8080
@@ -399,9 +387,6 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
 
-  # ---------------------------------------------------------------------------
-  # core-service — Reports
-  # ---------------------------------------------------------------------------
   /api/patients/{patientId}/reports/soap:
     servers:
       - url: http://localhost:8080
@@ -516,9 +501,6 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
 
-  # ---------------------------------------------------------------------------
-  # core-service — Actuator
-  # ---------------------------------------------------------------------------
   /actuator/health:
     servers:
       - url: http://localhost:8080
@@ -580,9 +562,6 @@ paths:
         '101':
           description: Switching Protocols (WebSocket upgrade)
 
-  # ---------------------------------------------------------------------------
-  # ai-dsp-service
-  # ---------------------------------------------------------------------------
   /health:
     servers:
       - url: http://localhost:8081
@@ -752,7 +731,6 @@ components:
             $ref: '#/components/schemas/ValidationError'
 
   schemas:
-    # ----- Auth -----
     LoginRequest:
       type: object
       required: [email, password]
@@ -786,7 +764,6 @@ components:
         fullName:
           type: string
 
-    # ----- Patients -----
     CreatePatientRequest:
       type: object
       required: [fullName, birthYear, biologicalSex]
@@ -873,7 +850,6 @@ components:
           type: integer
           format: int64
 
-    # ----- Alerts -----
     AlertResponse:
       type: object
       required:
@@ -918,7 +894,6 @@ components:
           type: string
           format: date-time
 
-    # ----- Telemetry / control -----
     ControlCommand:
       type: string
       enum:
@@ -992,7 +967,6 @@ components:
           type: string
           nullable: true
 
-    # ----- Reports -----
     SoapGenerateRequest:
       type: object
       properties:
@@ -1047,7 +1021,6 @@ components:
           type: string
           format: date-time
 
-    # ----- Stream payloads (STOMP) -----
     PredictedClass:
       type: string
       enum: [NORMAL, ARRHYTHMIA, NOISE]
@@ -1144,7 +1117,6 @@ components:
         window_ready:
           type: boolean
 
-    # ----- Errors -----
     HttpError:
       type: object
       properties:
@@ -1168,7 +1140,6 @@ components:
           additionalProperties:
             type: string
 
-    # ----- ai-dsp -----
     DspControlRequestBody:
       type: object
       properties:

@@ -1,10 +1,3 @@
-"""Reproducible audit of the legacy ext_v3 ECG train/test split.
-
-The script deliberately reads the persisted NPZ files instead of reconstructing
-record lists from documentation. It also reproduces the five OOF folds used by
-``train_cv.py``. No model is trained and no test-set choice is made here.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -39,7 +32,6 @@ class RecordInfo:
 
 
 def decode_record(record_id: int) -> RecordInfo:
-    """Decode the integer ID scheme used by prepare_extended_dataset.py."""
     rid = int(record_id)
     if rid >= NSTDB_ID_BASE:
         encoded = rid - NSTDB_ID_BASE

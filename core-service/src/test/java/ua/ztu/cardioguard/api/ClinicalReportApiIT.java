@@ -110,7 +110,6 @@ class ClinicalReportApiIT extends AbstractIntegrationTest {
                 .getId()
                 .toString();
 
-        // UUID knowledge is not authorization — foreign doctor must get 403.
         mockMvc.perform(post("/api/patients/" + patient.getId() + "/reports/soap")
                         .header("Authorization", bearer(other)))
                 .andExpect(status().isForbidden());

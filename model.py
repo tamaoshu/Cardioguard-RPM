@@ -6,7 +6,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-NUM_CLASSES: Final[int] = 3 # {Normal, Arrhythmia, Noise}
+NUM_CLASSES: Final[int] = 3
 WINDOW_SAMPLES: Final[int] = 1000 # точки на відрізку вікна
 CNN_TIME_STRIDE: Final[int] = 8 # крок часового пересування
 LSTM_HIDDEN_SIZE: Final[int] = 64 # розмір вектора LSTM

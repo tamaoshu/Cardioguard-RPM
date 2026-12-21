@@ -29,7 +29,6 @@ class SecurityActuatorIT extends AbstractIntegrationTest {
 
     @Test
     void wsHandshake_withoutToken_isRejected() throws Exception {
-        // /ws/** is no longer permitAll; JWT required (query access_token or Bearer).
         mockMvc.perform(get("/ws"))
                 .andExpect(result -> assertThat(result.getResponse().getStatus()).isIn(401, 403));
     }

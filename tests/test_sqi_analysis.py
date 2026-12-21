@@ -30,7 +30,6 @@ def test_raw_white_noise_band_ratio_low() -> None:
 
 
 def test_risk_unreliable_resets_and_gap_breaks_streak() -> None:
-    # Three consecutive CRITICAL Noise windows → one false alert at K=2, then reset.
     starts = [0, 720, 1440]
     fs = [360, 360, 360]
     y = [2, 2, 2]
@@ -42,7 +41,6 @@ def test_risk_unreliable_resets_and_gap_breaks_streak() -> None:
     assert result.false_noise_alerts == 1
     assert result.total_alerts == 1
 
-    # Low SQI on second window resets streak → no alert.
     sqi_blocked = [0.9, 0.1, 0.9]
     blocked = replay_false_noise_alerts(
         starts, fs, y, p_arr, sqi_blocked, k=2, sqi_barrier=True
@@ -50,7 +48,6 @@ def test_risk_unreliable_resets_and_gap_breaks_streak() -> None:
     assert blocked.false_noise_alerts == 0
     assert classify_risk(0.9, 0.1, sqi_barrier=True) == "UNRELIABLE"
 
-    # Non-adjacent hop breaks streak.
     gapped = replay_false_noise_alerts(
         [0, 720, 3000],
         fs,
@@ -60,7 +57,7 @@ def test_risk_unreliable_resets_and_gap_breaks_streak() -> None:
         k=2,
         sqi_barrier=False,
     )
-    assert gapped.false_noise_alerts == 1  # first two still fire; third alone does not
+    assert gapped.false_noise_alerts == 1
     alone = replay_false_noise_alerts(
         [0, 3000],
         [360, 360],

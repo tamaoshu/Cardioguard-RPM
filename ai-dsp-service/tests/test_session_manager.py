@@ -122,7 +122,7 @@ async def test_stop_session_and_invalid_control() -> None:
         assert await manager.stop_session(TOKEN_A) is True
         assert await manager.stop_session(TOKEN_A) is False
 
-        await manager.dispatch_control({"command": "START_GENERATOR"})  # invalid
+        await manager.dispatch_control({"command": "START_GENERATOR"})
         await manager.dispatch_control(
             {
                 "telemetry_token": str(TOKEN_B),

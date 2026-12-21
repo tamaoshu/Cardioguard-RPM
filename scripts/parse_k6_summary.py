@@ -14,7 +14,6 @@ def metrics_for(summary: dict, metric: str) -> dict:
 
 
 def row_from_http(name: str, values: dict) -> dict:
-    # k6 summary-export may nest under "values" or flatten at top level.
     v = values.get("values", values) if isinstance(values, dict) else {}
     return {
         "endpoint": name,

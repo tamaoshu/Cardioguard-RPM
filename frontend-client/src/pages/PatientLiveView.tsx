@@ -37,6 +37,11 @@ import { useConfusionMatrix } from "../hooks/useConfusionMatrix";
 import { usePatientTelemetry } from "../hooks/usePatientTelemetry";
 import { useI18n } from "../i18n/I18nContext";
 import {
+  formatDateTime,
+  formatPersonName,
+  translateErrorMessage,
+} from "../i18n/formatters";
+import {
   loadGeneratorState,
   saveGeneratorState,
 } from "../lib/generatorStateStore";
@@ -65,7 +70,7 @@ function resolveInitialGenerator(
 export function PatientLiveView() {
   const { patientId = "" } = useParams();
   const { user, logout } = useAuth();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [patient, setPatient] = useState<PatientDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [controlError, setControlError] = useState<string | null>(null);
@@ -340,8 +345,8 @@ export function PatientLiveView() {
   if (loadError) {
     return (
       <AppShell user={user} onLogout={() => void logout()}>
-        <p className="text-sm">{loadError}</p>
-        <Link to="/" className="mt-4 inline-block text-sm text-muted">
+        <p className="text-base">{translateErrorMessage(loadError, t)}</p>
+        <Link to="/" className="mt-4 inline-block text-base text-muted">
           {t("backToDashboard")}
         </Link>
       </AppShell>
@@ -351,7 +356,7 @@ export function PatientLiveView() {
   if (!patient) {
     return (
       <AppShell user={user} onLogout={() => void logout()}>
-        <p className="text-muted">{t("loading")}</p>
+        <p className="text-base text-muted">{t("loading")}</p>
       </AppShell>
     );
   }
@@ -362,32 +367,34 @@ export function PatientLiveView() {
         <div>
           <Link
             to="/"
-            className="mb-2 inline-flex items-center gap-1 text-xs text-muted no-underline hover:text-ink"
+            className="mb-2 inline-flex items-center gap-1.5 text-base text-muted no-underline hover:text-ink"
           >
-            <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
             {t("backToDashboard")}
           </Link>
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-semibold tracking-tight">{patient.fullName}</h1>
+            <h1 className="text-3xl font-semibold tracking-tight">
+              {formatPersonName(patient.fullName, t)}
+            </h1>
             <PatientStatusBadge status={telemetry.risk?.risk_status} />
           </div>
-          <p className="text-sm text-muted">{t("liveStudio")}</p>
+          <p className="text-lg text-muted">{t("liveStudio")}</p>
         </div>
-        <div className="text-right font-mono text-xs text-muted">
+        <div className="text-right font-mono text-base text-muted">
           <div>
             {t("connection")}:{" "}
             <span className="text-ink">
               {telemetry.connected ? t("wsConnected") : t("wsDisconnected")}
             </span>
           </div>
-          <div className="mt-1 max-w-[220px] truncate" title={patient.telemetryToken}>
-            token ···{patient.telemetryToken.slice(-8)}
+          <div className="mt-1 max-w-[320px] truncate" title={patient.telemetryToken}>
+            {t("telemetryTokenShort")} ···{patient.telemetryToken.slice(-8)}
           </div>
         </div>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="min-w-0 space-y-4">
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="min-w-0 space-y-5">
           <WaveformCanvas
             raw={telemetry.raw}
             filtered={telemetry.filtered}
@@ -408,7 +415,7 @@ export function PatientLiveView() {
             lastPred={telemetry.lastPred}
             probabilities={telemetry.analysis?.probabilities}
           />
-          <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+          <div className="grid min-w-0 gap-5 lg:grid-cols-2">
             <HrvMetrics analysis={telemetry.analysis} risk={telemetry.risk} />
             <RiskProbabilityChart
               series={telemetry.pSeries}
@@ -418,7 +425,7 @@ export function PatientLiveView() {
           <AlertList alerts={telemetry.alerts} onAck={onAck} busyId={ackBusy} />
         </div>
 
-        <div className="space-y-4">
+        <div className="space-y-5">
           <GeneratorControl
             value={generator}
             busy={busy}
@@ -431,8 +438,8 @@ export function PatientLiveView() {
             onThresholdCommit={(tau) => void onThresholdCommit(tau)}
           />
 
-          <div className="border border-border bg-surface p-4">
-            <div className="mb-3 text-sm font-medium">SOAP / PDF</div>
+          <div className="border border-border bg-surface p-5">
+            <div className="mb-3 text-lg font-semibold">{t("soapPanelTitle")}</div>
             <div className="flex flex-col gap-2">
               <Button
                 variant="outline"
@@ -460,15 +467,17 @@ export function PatientLiveView() {
               </Button>
             </div>
             {soapMessage ? (
-              <p className="mt-2 text-xs text-muted">{soapMessage}</p>
+              <p className="mt-2 text-sm text-muted">{soapMessage}</p>
             ) : null}
-            {soapError ? <p className="mt-2 text-xs text-ink">{soapError}</p> : null}
+            {soapError ? (
+              <p className="mt-2 text-sm text-ink">{translateErrorMessage(soapError, t)}</p>
+            ) : null}
             {soapHistory.length > 0 ? (
               <div className="mt-3 border-t border-border pt-3">
-                <div className="mb-1.5 text-xs font-medium text-muted">
+                <div className="mb-1.5 text-sm font-medium text-muted">
                   {t("soapHistory")} ({soapHistory.length})
                 </div>
-                <ul className="flex max-h-36 flex-col gap-1 overflow-y-auto">
+                <ul className="flex max-h-44 flex-col gap-1 overflow-y-auto">
                   {soapHistory.map((item) => {
                     const active = soapReport?.id === item.id;
                     return (
@@ -476,13 +485,13 @@ export function PatientLiveView() {
                         <button
                           type="button"
                           onClick={() => void onSelectReport(item.id)}
-                          className={`w-full truncate px-2 py-1 text-left font-mono text-xs transition-colors ${
+                          className={`w-full truncate px-2.5 py-1.5 text-left font-mono text-sm transition-colors ${
                             active
-                              ? "bg-ink text-surface"
-                              : "border border-border text-ink hover:bg-surface-alt"
+                              ? "bg-ink text-bg"
+                              : "border border-border text-ink hover:bg-elevated"
                           }`}
                         >
-                          {new Date(item.createdAt).toLocaleString()}
+                          {formatDateTime(item.createdAt, locale)}
                         </button>
                       </li>
                     );
@@ -493,8 +502,8 @@ export function PatientLiveView() {
           </div>
 
           {isDemoPatient(patient.telemetryToken) ? (
-            <div className="border border-border bg-surface p-4">
-              <div className="mb-3 text-sm font-medium">{t("clearDemoRecords")}</div>
+            <div className="border border-border bg-surface p-5">
+              <div className="mb-3 text-lg font-semibold">{t("clearDemoRecords")}</div>
               <Button
                 variant="outline"
                 disabled={clearBusy || busy}
@@ -503,12 +512,14 @@ export function PatientLiveView() {
                 {clearBusy ? t("clearing") : t("clearDemoRecords")}
               </Button>
               {clearMessage ? (
-                <p className="mt-2 text-xs text-muted">{clearMessage}</p>
+                <p className="mt-2 text-sm text-muted">{clearMessage}</p>
               ) : null}
             </div>
           ) : null}
 
-          {controlError ? <p className="text-sm text-ink">{controlError}</p> : null}
+          {controlError ? (
+            <p className="text-base text-ink">{translateErrorMessage(controlError, t)}</p>
+          ) : null}
         </div>
       </div>
 

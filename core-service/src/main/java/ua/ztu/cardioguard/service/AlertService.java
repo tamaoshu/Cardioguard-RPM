@@ -149,13 +149,9 @@ public class AlertService {
         if (analysis.alertBlocked() || analysis.sqi() < properties.alert().sqiMin()) {
             return "UNRELIABLE";
         }
-        // Noise windows must never become CRITICAL (resets consecutive streak).
         if (isPredictedNoise(analysis.predictedClass())) {
             return pArrhythmia < floor ? "NORMAL" : "PRE_ALERT";
         }
-        // Explicit priority: NORMAL below floor, then PRE_ALERT below θ,
-        // CRITICAL only when p >= max(θ, floor) so θ < floor cannot empty PRE_ALERT
-        // into an overlapping CRITICAL band.
         if (pArrhythmia < floor) {
             return "NORMAL";
         }

@@ -1,5 +1,3 @@
-"""RSS memory over continuous BackpressureQueue processing."""
-
 from __future__ import annotations
 
 import argparse
@@ -66,7 +64,6 @@ async def _run(*, duration_s: float, producer_hz: float, consumer_hz: float, max
             payload = dict(SAMPLE_MESSAGE)
             payload["timestamp_ms"] = int(time.time() * 1000)
             payload["seq"] = seq
-            # Force serialize cost similar to Kafka path.
             _ = json.dumps(payload).encode("utf-8")
             await queue.put(payload)
             produced += 1

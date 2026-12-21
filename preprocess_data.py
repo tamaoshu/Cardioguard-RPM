@@ -393,7 +393,6 @@ def segment_and_label_with_starts(
     signal: np.ndarray,
     sample_labels: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Segment a 100 Hz signal and return starts in the supplied signal coordinates."""
     if signal.ndim != 1 or sample_labels.ndim != 1:
         raise ValueError("signal and sample_labels must be 1-D")
     if signal.shape[0] != sample_labels.shape[0]:
@@ -459,7 +458,6 @@ def segment_and_label(
     signal: np.ndarray,
     sample_labels: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Backward-compatible windowing helper without temporal metadata."""
     X, y, _ = segment_and_label_with_starts(signal, sample_labels)
     return X, y
 

@@ -153,7 +153,6 @@ class SessionMetricsAggregatorTest {
         assertThat(metrics.get("hr_bpm_min")).isEqualTo(72.5);
         assertThat(metrics.get("hr_bpm_max")).isEqualTo(88.0);
         assertThat(metrics.get("dominant_class")).isIn("NORMAL", "ARRHYTHMIA");
-        // Class counts once per hr_bpm row (per window), not once per field row.
         assertThat(((Number) metrics.get("arrhythmia_episode_count")).intValue()).isEqualTo(1);
         assertThat(((Number) metrics.get("noise_episode_count")).intValue()).isEqualTo(0);
         assertThat(metrics.get("observed_span_min")).isEqualTo(5.0);
@@ -168,7 +167,6 @@ class SessionMetricsAggregatorTest {
                 eq(patient.getId()), any(OffsetDateTime.class)))
                 .thenReturn(List.of());
 
-        // Three windows, six fields each → previously would inflate class counts ×6.
         StringBuilder csv = new StringBuilder("""
                 #datatype,string,long,dateTime:RFC3339,string,string,double,string
                 ,result,table,_time,_field,_value,predicted_class

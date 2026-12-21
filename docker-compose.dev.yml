@@ -1,5 +1,3 @@
-# Dev override: republish internal ports for Vite / k6 / sensor_emulator from the host.
-# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 services:
   postgres:
     ports:

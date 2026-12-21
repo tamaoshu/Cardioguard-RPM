@@ -20,7 +20,6 @@ export function upsampleAttention(
   }
 
   for (let i = 0; i < outLen; i++) {
-    // Map output sample into [0, srcLen - 1] continuously.
     const srcPos = ((i + 0.5) / outLen) * srcLen - 0.5;
     const lo = Math.max(0, Math.min(srcLen - 2, Math.floor(srcPos)));
     const hi = lo + 1;
@@ -33,17 +32,11 @@ export function upsampleAttention(
 }
 
 export interface AttentionSnapshot {
-  /** Upsampled or raw weights (UI upsamples if needed). */
   weights: number[];
-  /** Exclusive end index in the cumulative telemetry sample stream. */
   endSampleIndex: number;
   timestampMs: number;
 }
 
-/**
- * Align a latched attention window to the currently visible ring.
- * Returns per-visible-sample weights (0 where the window has scrolled away).
- */
 export function alignAttentionToView(
   snapshot: AttentionSnapshot | null | undefined,
   samplesReceived: number,

@@ -1,11 +1,3 @@
-"""HMAC + TTL gate for /ws/telemetry/{telemetry_token} ingest.
-
-The path UUID remains the stable patient telemetry_token (Kafka/Influx key).
-Query params ``exp`` (unix seconds) and ``sig`` (hex HMAC-SHA256 of
-``{token}|{exp}``) prove knowledge of TELEMETRY_WS_SECRET within TTL.
-Not one-time; reusable until exp. Does not look up Postgres.
-"""
-
 from __future__ import annotations
 
 import hmac

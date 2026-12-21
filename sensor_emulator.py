@@ -41,7 +41,7 @@ DEFAULT_TELEMETRY_WS_TTL_SEC: Final[int] = 3600
 
 PROFILE_RECORDS: Final[dict[str, int]] = {
     "normal": 100,
-    "arrhythmia": 232,  # test-side AF (split_v2); was 201 (train/DS1)
+    "arrhythmia": 232,
     "noise": 105,
 }
 

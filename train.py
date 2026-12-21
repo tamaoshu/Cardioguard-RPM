@@ -91,8 +91,6 @@ def _augment_window(window: np.ndarray) -> np.ndarray:
     out = np.roll(out, shift)
     scale = float(np.random.uniform(0.85, 1.15))
     out *= scale
-    # Noise / drift are applied independently with probability AUG_PROB so the model
-    # also sees clean windows (otherwise every Normal window looked slightly noisy).
     if np.random.random() < AUG_PROB:
         noise_std = float(np.random.uniform(0.01, 0.08))
         out += np.random.normal(0.0, noise_std, size=out.shape).astype(np.float32)
@@ -322,7 +320,6 @@ def group_train_val_split(
 
 
 def patient_groups_from_record_ids(record_ids: np.ndarray) -> np.ndarray:
-    """Map persisted record IDs to leakage-safe patient group IDs."""
     groups = np.asarray(record_ids, dtype=np.int64).copy()
     nstdb_mask = groups >= 20_000_000
     groups[nstdb_mask] = (groups[nstdb_mask] - 20_000_000) // 100

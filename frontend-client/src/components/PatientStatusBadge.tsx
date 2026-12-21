@@ -1,4 +1,6 @@
 import type { RiskStatus } from "../types";
+import { useI18n } from "../i18n/I18nContext";
+import { formatRiskStatus } from "../i18n/formatters";
 import { cn } from "../lib/cn";
 
 interface Props {
@@ -7,18 +9,20 @@ interface Props {
 }
 
 export function PatientStatusBadge({ status, className }: Props) {
+  const { t } = useI18n();
   const normalized = (status ?? "NORMAL").toUpperCase();
+  const label = formatRiskStatus(normalized, t);
 
   if (normalized === "CRITICAL") {
     return (
       <span
         className={cn(
-          "inline-flex items-center border border-ink bg-ink px-2 py-0.5 text-[11px] font-semibold tracking-wide text-bg",
+          "inline-flex items-center border border-ink bg-ink px-3 py-1 text-sm font-semibold tracking-wide text-bg",
           "animate-pulse",
           className,
         )}
       >
-        CRITICAL
+        {label}
       </span>
     );
   }
@@ -27,11 +31,11 @@ export function PatientStatusBadge({ status, className }: Props) {
     return (
       <span
         className={cn(
-          "inline-flex items-center border border-muted bg-muted/20 px-2 py-0.5 text-[11px] font-medium tracking-wide text-ink",
+          "inline-flex items-center border border-muted bg-muted/20 px-3 py-1 text-sm font-medium tracking-wide text-ink",
           className,
         )}
       >
-        PRE-ALERT
+        {label}
       </span>
     );
   }
@@ -40,11 +44,11 @@ export function PatientStatusBadge({ status, className }: Props) {
     return (
       <span
         className={cn(
-          "inline-flex items-center border border-dashed border-muted px-2 py-0.5 text-[11px] font-medium tracking-wide text-muted",
+          "inline-flex items-center border border-dashed border-muted px-3 py-1 text-sm font-medium tracking-wide text-muted",
           className,
         )}
       >
-        NOISE
+        {label}
       </span>
     );
   }
@@ -52,11 +56,11 @@ export function PatientStatusBadge({ status, className }: Props) {
   return (
     <span
       className={cn(
-        "inline-flex items-center border border-border px-2 py-0.5 text-[11px] font-medium tracking-wide text-muted",
+        "inline-flex items-center border border-border px-3 py-1 text-sm font-medium tracking-wide text-muted",
         className,
       )}
     >
-      NORMAL
+      {label}
     </span>
   );
 }

@@ -273,7 +273,6 @@ def main() -> None:
         )
 
     if args.scenario in ("ramp_10_30", "both"):
-        # Fig 3.10 style: producer steps 10 → 30 Hz at midpoint; consumer 10 Hz.
         def ramp(t: float) -> float:
             return 10.0 if t < 15.0 else 30.0
 
@@ -283,7 +282,7 @@ def main() -> None:
             consumer_hz=10.0,
             duration_s=30.0,
             producer_hz_fn=ramp,
-            nominal_producer_hz=20.0,  # average of 10 then 30
+            nominal_producer_hz=20.0,
             title="Backpressure ramp producer 10→30 Hz / consumer 10 Hz (30 s)",
             out_dir=args.out_dir,
         )

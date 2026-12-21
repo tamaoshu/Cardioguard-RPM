@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useI18n } from "../i18n/I18nContext";
+import { CANVAS_PALETTES, useTheme } from "../hooks/useTheme";
 
 interface Point {
   t: number;
@@ -17,13 +18,16 @@ export function RiskProbabilityChart({ series, threshold }: Props) {
   const seriesRef = useRef(series);
   const thresholdRef = useRef(threshold);
   const drawRef = useRef<() => void>(() => undefined);
+  const { theme } = useTheme();
+  const themeRef = useRef(theme);
   const { t } = useI18n();
 
   useEffect(() => {
     seriesRef.current = series;
     thresholdRef.current = threshold;
+    themeRef.current = theme;
     drawRef.current();
-  }, [series, threshold]);
+  }, [series, threshold, theme]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -39,7 +43,7 @@ export function RiskProbabilityChart({ series, threshold }: Props) {
       const tau = thresholdRef.current;
       const dpr = window.devicePixelRatio || 1;
       const cssW = Math.max(1, Math.floor(container.clientWidth));
-      const cssH = 120;
+      const cssH = 185;
       if (canvas.width !== Math.floor(cssW * dpr) || canvas.height !== Math.floor(cssH * dpr)) {
         canvas.width = Math.floor(cssW * dpr);
         canvas.height = Math.floor(cssH * dpr);
@@ -51,20 +55,22 @@ export function RiskProbabilityChart({ series, threshold }: Props) {
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const pad = { l: 28, r: 8, t: 10, b: 18 };
+      const palette = CANVAS_PALETTES[themeRef.current].riskChart;
+      const pad = { l: 42, r: 12, t: 14, b: 24 };
       const plotW = Math.max(1, cssW - pad.l - pad.r);
       const plotH = Math.max(1, cssH - pad.t - pad.b);
 
-      ctx.fillStyle = "#141414";
+      ctx.fillStyle = palette.bg;
       ctx.fillRect(0, 0, cssW, cssH);
 
-      ctx.strokeStyle = "#2A2A2A";
+      ctx.strokeStyle = palette.border;
       ctx.strokeRect(pad.l, pad.t, plotW, plotH);
 
       const yAt = (v: number) => pad.t + (1 - Math.max(0, Math.min(1, v))) * plotH;
       const clampedTau = Math.max(0, Math.min(1, tau));
 
-      ctx.strokeStyle = "#8A8A8A";
+      ctx.strokeStyle = palette.thresholdLine;
+      ctx.lineWidth = 1.25;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
       ctx.moveTo(pad.l, yAt(clampedTau));
@@ -80,8 +86,8 @@ export function RiskProbabilityChart({ series, threshold }: Props) {
         ctx.beginPath();
         ctx.rect(pad.l, pad.t, plotW, plotH);
         ctx.clip();
-        ctx.strokeStyle = "#FFFFFF";
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = palette.seriesLine;
+        ctx.lineWidth = 2;
         ctx.beginPath();
         points.forEach((pt, i) => {
           const x = pad.l + ((pt.t - t0) / span) * plotW;
@@ -93,14 +99,14 @@ export function RiskProbabilityChart({ series, threshold }: Props) {
         ctx.restore();
       }
 
-      ctx.fillStyle = "#8A8A8A";
-      ctx.font = "10px IBM Plex Mono, monospace";
+      ctx.fillStyle = palette.label;
+      ctx.font = "500 15px IBM Plex Mono, monospace";
       ctx.textAlign = "right";
-      ctx.fillText("1", pad.l - 4, pad.t + 8);
-      ctx.fillText("0", pad.l - 4, pad.t + plotH);
+      ctx.fillText("1", pad.l - 6, pad.t + 12);
+      ctx.fillText("0", pad.l - 6, pad.t + plotH);
       ctx.textAlign = "left";
-      const labelY = Math.max(pad.t + 10, Math.min(pad.t + plotH - 2, yAt(clampedTau) - 4));
-      ctx.fillText(`τ=${clampedTau.toFixed(2)}`, pad.l + 4, labelY);
+      const labelY = Math.max(pad.t + 15, Math.min(pad.t + plotH - 4, yAt(clampedTau) - 5));
+      ctx.fillText(`τ=${clampedTau.toFixed(2)}`, pad.l + 6, labelY);
     };
 
     const schedule = () => {
@@ -124,13 +130,13 @@ export function RiskProbabilityChart({ series, threshold }: Props) {
   }, []);
 
   return (
-    <div className="min-w-0 border border-border bg-surface p-4">
-      <h3 className="mb-2 text-sm font-medium">{t("riskTrajectory")}</h3>
+    <div className="min-w-0 border border-border bg-surface p-5">
+      <h3 className="mb-3 text-lg font-semibold">{t("riskTrajectory")}</h3>
       <div ref={containerRef} className="w-full min-w-0 overflow-hidden">
         <canvas
           ref={canvasRef}
           className="block max-w-full"
-          aria-label="p arrhythmia trajectory"
+          aria-label={t("riskTrajectory")}
         />
       </div>
     </div>

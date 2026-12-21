@@ -74,7 +74,6 @@ AFDB_OTHER_ARRHYTHMIA: Final[frozenset[str]] = frozenset(
 
 @dataclass(frozen=True)
 class WindowSet:
-    """Aligned window arrays, including original-record and noise provenance."""
 
     X: np.ndarray
     y: np.ndarray
@@ -160,7 +159,6 @@ def _empty_window_set() -> WindowSet:
 
 
 def load_split_config(path: Path) -> dict[str, dict[str, set[str]] | int]:
-    """Load and validate source-qualified record membership from split_v2."""
     payload = json.loads(path.read_text(encoding="utf-8"))
     if int(payload.get("version", -1)) != 2:
         raise ValueError(f"Expected split version 2 in {path}")
@@ -244,7 +242,6 @@ def _sample_noise_segment(
     *,
     split_name: str,
 ) -> tuple[np.ndarray, str, int]:
-    """Sample from a time-disjoint half of an NSTDB noise track."""
     if split_name not in {"train", "test"}:
         raise ValueError(f"split_name must be train or test, got {split_name!r}")
     name = str(rng.choice(list(tracks.keys())))
@@ -491,7 +488,7 @@ def process_nstdb(
             X_rec, y_rec, starts_100 = _segment_forced_label(
                 filtered, pp.LABEL_NOISE
             )
-        except Exception as exc:  # noqa: BLE001 - continue other records
+        except Exception as exc:  # noqa: BLE001
             logger.error("NSTDB %s failed: %s", name, exc)
             continue
         if X_rec.shape[0] == 0:

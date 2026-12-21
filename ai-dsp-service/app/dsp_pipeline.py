@@ -1,5 +1,3 @@
-
-
 from __future__ import annotations
 
 import asyncio
@@ -8,11 +6,12 @@ from dataclasses import dataclass
 from typing import Final, Literal, Sequence
 
 import numpy as np
-from scipy.signal import butter, find_peaks, sosfiltfilt, welch
+from scipy.signal import butter, find_peaks, sosfilt, sosfilt_zi, sosfiltfilt, welch
 from scipy.stats import kurtosis
 
 FS: Final[int] = 100
 ORDER: Final[int] = 4
+DISPLAY_ORDER: Final[int] = 2
 F_LOW: Final[float] = 0.5
 # Модель / тренувальна смуга (повинна бути зіставлена з preprocess_data.F_HIGH).
 F_HIGH: Final[float] = 8.0
@@ -29,11 +28,9 @@ PEAK_HEIGHT: Final[float] = 0.5
 SQI_THRESHOLD: Final[float] = 0.45
 AMPLITUDE_CLIP: Final[float] = 5.0
 
-# Optional SQI modes. Default remains the legacy post-filter band-power ratio.
 SqiMode = Literal["post_filter", "pre_filter_ksqi"]
 SQI_MODE_POST_FILTER: Final[SqiMode] = "post_filter"
 SQI_MODE_PRE_FILTER_KSQI: Final[SqiMode] = "pre_filter_ksqi"
-# Youden threshold on OOF seed 42 (Noise vs rest); produced by analyze_sqi.py (docs/evaluation/README.md).
 KSQI_THRESHOLD_OOF: Final[float] = 1.9936138513636577
 
 def design_bandpass_sos(
@@ -124,7 +121,6 @@ def compute_sqi(
 
 
 def compute_ksqi(window: np.ndarray) -> float:
-    """Kurtosis SQI on a raw (pre-inference-filter) window. Fisher, unbiased."""
     arr = np.asarray(window, dtype=np.float64)
     if arr.ndim != 1 or arr.size < 16:
         return 0.0
@@ -140,11 +136,6 @@ def map_ksqi_to_quality_score(
     *,
     threshold: float = KSQI_THRESHOLD_OOF,
 ) -> float:
-    """Map kurtosis to a Java-compatible quality score in {0, 1}.
-
-    ``AlertService`` still compares ``sqi < 0.45``. Returning 0.0 / 1.0 keeps that
-    gate without changing ``cardioguard.alert.sqi-min``.
-    """
     return 1.0 if float(ksqi) >= float(threshold) else 0.0
 
 
@@ -259,8 +250,14 @@ class ECGRingBuffer:
             fs=FS, order=ORDER, f_low=F_LOW, f_high=F_HIGH
         )
         self._sos_display: np.ndarray = design_bandpass_sos(
-            fs=FS, order=ORDER, f_low=F_LOW, f_high=F_HIGH_DISPLAY
+            fs=FS, order=DISPLAY_ORDER, f_low=F_LOW, f_high=F_HIGH_DISPLAY
         )
+        self._display_zi_unit: np.ndarray = sosfilt_zi(self._sos_display)
+        self._display_zi: np.ndarray | None = None
+
+    async def reset_preview_state(self) -> None:
+        async with self._lock:
+            self._display_zi = None
 
     @property
     def capacity(self) -> int:
@@ -304,37 +301,26 @@ class ECGRingBuffer:
             return True
 
     async def filter_chunk_preview(self, raw_chunk: Sequence[float]) -> list[float]:
-        """Потіковий відфільтрований сигнал для перегляду (смуга 0.5–40 Гц).
+        """Потіковий відфільтрований сигнал для перегляду (причинний sosfilt, 0.5–40 Гц, order=2).
             Інференс все ще використовує get_window_result з смугою тренування 0.5–8 Гц.
         """
         chunk = np.asarray(list(raw_chunk), dtype=np.float64)
         if chunk.ndim != 1:
             raise ValueError(f"raw_chunk must be 1-D, got shape {chunk.shape}")
-        n = int(chunk.size)
-        if n == 0:
+        if chunk.size == 0:
             raise ValueError("raw_chunk must be non-empty")
+        if not np.isfinite(chunk).all():
+            raise ValueError("raw_chunk contains NaN or Inf values")
 
         async with self._lock:
-            if len(self._buf) == 0:
-                return [0.0] * n
-            raw = np.asarray(self._buf, dtype=np.float64)
-            sos = self._sos_display
+            zi = (
+                self._display_zi_unit * float(chunk[0])
+                if self._display_zi is None
+                else self._display_zi
+            )
+            filtered, self._display_zi = sosfilt(self._sos_display, chunk, zi=zi)
 
-        if raw.size < 15:
-            return [float(x) for x in chunk.tolist()]
-
-        context_len = min(int(raw.size), max(n + TRANSIENT_SAMPLES, n))
-        context = raw[-context_len:]
-        try:
-            filtered = bandpass_filter(context, fs=FS, sos=sos)
-        except ValueError:
-            return [float(x) for x in chunk.tolist()]
-
-        if filtered.size < n:
-            pad = np.zeros(n - int(filtered.size), dtype=np.float64)
-            out = np.concatenate([pad, filtered])
-            return [float(x) for x in out.tolist()]
-        return [float(x) for x in filtered[-n:].tolist()]
+        return [float(x) for x in filtered.tolist()]
 
     async def get_window_result(self) -> WindowResult:
         async with self._lock:

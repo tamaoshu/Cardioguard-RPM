@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { FS, RING_CAPACITY, WINDOW_SECONDS } from "../types";
 import { useI18n } from "../i18n/I18nContext";
+import { CANVAS_PALETTES, useTheme } from "../hooks/useTheme";
 import {
   alignAttentionToView,
   type AttentionSnapshot,
@@ -20,8 +21,8 @@ interface Props {
   onToggleAttention: (next: boolean) => void;
 }
 
-const ECG_H = 280;
-const ATTN_H = 72;
+const ECG_H = 310;
+const ATTN_H = 94;
 const GAP = 8;
 const Y_EMA = 0.12;
 const MIN_Y_SPAN = 0.9;
@@ -76,12 +77,19 @@ export function WaveformCanvas({
   const showFilteredRef = useRef(showFiltered);
   const showAttentionRef = useRef(showAttention);
   const yRangeRef = useRef<{ min: number; max: number }>({ min: -2, max: 2 });
+  const { theme } = useTheme();
+  const themeRef = useRef(theme);
   const { t } = useI18n();
   const waitingLabel = t("ecgWaiting");
   const attnLabel = t("attentionStripLabel");
   const attnEmptyLabel = t("attentionStripEmpty");
   const attnLowLabel = t("attentionLow");
   const attnHighLabel = t("attentionHigh");
+  const secUnit = t("unitSecShort");
+
+  useEffect(() => {
+    themeRef.current = theme;
+  }, [theme]);
 
   useEffect(() => {
     rawRef.current = raw;
@@ -172,19 +180,20 @@ export function WaveformCanvas({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       const w = cssW;
-      const padL = 44;
-      const padR = 12;
-      const padT = 14;
-      const padB = 22;
+      const palette = CANVAS_PALETTES[themeRef.current].waveform;
+      const padL = 60;
+      const padR = 18;
+      const padT = 16;
+      const padB = 32;
       const plotW = Math.max(1, w - padL - padR);
       const ecgPlotH = Math.max(1, ECG_H - padT - padB);
       const yAt = (z: number) => padT + ((yMax - z) / ySpan) * ecgPlotH;
       const xAt = (sec: number) => padL + (sec / WINDOW_SECONDS) * plotW;
 
-      ctx.fillStyle = "#0A0A0A";
+      ctx.fillStyle = palette.bg;
       ctx.fillRect(0, 0, w, cssH);
 
-      ctx.strokeStyle = "#1C1C1C";
+      ctx.strokeStyle = palette.grid;
       ctx.lineWidth = 1;
       for (let s = 0; s <= WINDOW_SECONDS; s++) {
         const x = xAt(s);
@@ -203,7 +212,7 @@ export function WaveformCanvas({
       }
 
       if (0 >= yMin && 0 <= yMax) {
-        ctx.strokeStyle = "#4A4A4A";
+        ctx.strokeStyle = palette.zeroLine;
         ctx.setLineDash([4, 4]);
         ctx.beginPath();
         ctx.moveTo(padL, yAt(0));
@@ -234,23 +243,23 @@ export function WaveformCanvas({
       ctx.beginPath();
       ctx.rect(padL, padT, plotW, ecgPlotH);
       ctx.clip();
-      paintTrace(samplesRaw, "rgba(160,160,160,0.55)", 1);
-      if (drawFiltered) paintTrace(samplesFiltered, "#F5F5F5", 1.65);
+      paintTrace(samplesRaw, palette.rawTrace, 1.25);
+      if (drawFiltered) paintTrace(samplesFiltered, palette.filteredTrace, 2);
       ctx.restore();
 
       if (samplesFiltered.length < 2 && samplesRaw.length < 2) {
-        ctx.fillStyle = "#8A8A8A";
-        ctx.font = "14px IBM Plex Sans, sans-serif";
+        ctx.fillStyle = palette.label;
+        ctx.font = "18px IBM Plex Sans, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(waitingLabel, w / 2, ECG_H / 2);
       }
 
-      ctx.fillStyle = "#8A8A8A";
-      ctx.font = "11px IBM Plex Sans, sans-serif";
+      ctx.fillStyle = palette.label;
+      ctx.font = "500 15px IBM Plex Mono, monospace";
       ctx.textAlign = "center";
       for (let s = 0; s <= WINDOW_SECONDS; s += 2) {
-        ctx.fillText(`${s}s`, xAt(s), ECG_H - 6);
+        ctx.fillText(`${s}${secUnit}`, xAt(s), ECG_H - 9);
       }
       ctx.textAlign = "right";
       for (const z of ticks) {
@@ -259,39 +268,39 @@ export function WaveformCanvas({
           Math.abs(z) >= 10 || Math.abs(z) < 0.05
             ? z.toFixed(0)
             : z.toFixed(1);
-        ctx.fillText(label, padL - 6, yAt(z) + 3);
+        ctx.fillText(label, padL - 8, yAt(z) + 5);
       }
 
       if (drawAttention) {
         const top = ECG_H + GAP;
-        const stripPadT = 18;
-        const stripPadB = 14;
+        const stripPadT = 26;
+        const stripPadB = 18;
         const stripH = Math.max(1, ATTN_H - stripPadT - stripPadB);
 
-        ctx.fillStyle = "#0A0A0A";
+        ctx.fillStyle = palette.bg;
         ctx.fillRect(0, top, w, ATTN_H);
 
-        ctx.strokeStyle = "#1C1C1C";
+        ctx.strokeStyle = palette.grid;
         ctx.beginPath();
         ctx.moveTo(0, top);
         ctx.lineTo(w, top);
         ctx.stroke();
 
-        ctx.fillStyle = "#8A8A8A";
-        ctx.font = "10px IBM Plex Sans, sans-serif";
+        ctx.fillStyle = palette.label;
+        ctx.font = "500 14.5px IBM Plex Sans, sans-serif";
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
         let title = attnLabel;
         const snap = attnSnapRef.current;
         if (snap?.timestampMs) {
           const ageSec = Math.max(0, (Date.now() - snap.timestampMs) / 1000);
-          title = `${attnLabel} · ${ageSec.toFixed(1)}s`;
+          title = `${attnLabel} · ${ageSec.toFixed(1)}${secUnit}`;
         }
-        ctx.fillText(title, padL, top + 3);
+        ctx.fillText(title, padL, top + 4);
         ctx.textAlign = "right";
-        ctx.fillText(`${attnLowLabel} → ${attnHighLabel}`, padL + plotW, top + 3);
+        ctx.fillText(`${attnLowLabel} → ${attnHighLabel}`, padL + plotW, top + 4);
 
-        ctx.strokeStyle = "#1C1C1C";
+        ctx.strokeStyle = palette.grid;
         for (let s = 0; s <= WINDOW_SECONDS; s++) {
           const x = xAt(s);
           ctx.beginPath();
@@ -326,13 +335,13 @@ export function WaveformCanvas({
           ctx.lineTo(padL + plotW, stripBase);
           ctx.closePath();
           const grad = ctx.createLinearGradient(0, top + stripPadT, 0, stripBase);
-          grad.addColorStop(0, "rgba(232, 93, 4, 0.55)");
-          grad.addColorStop(1, "rgba(232, 93, 4, 0.05)");
+          grad.addColorStop(0, palette.attnGradTop);
+          grad.addColorStop(1, palette.attnGradBottom);
           ctx.fillStyle = grad;
           ctx.fill();
 
-          ctx.strokeStyle = "rgba(255, 160, 80, 0.95)";
-          ctx.lineWidth = 1.25;
+          ctx.strokeStyle = palette.attnStroke;
+          ctx.lineWidth = 1.6;
           ctx.lineJoin = "round";
           ctx.lineCap = "round";
           ctx.beginPath();
@@ -346,8 +355,8 @@ export function WaveformCanvas({
           }
           ctx.stroke();
         } else {
-          ctx.fillStyle = "#5C5C5C";
-          ctx.font = "11px IBM Plex Sans, sans-serif";
+          ctx.fillStyle = palette.emptyText;
+          ctx.font = "15px IBM Plex Sans, sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText(
@@ -358,7 +367,7 @@ export function WaveformCanvas({
         }
         ctx.restore();
 
-        ctx.strokeStyle = "#2A2A2A";
+        ctx.strokeStyle = palette.attnSeparator;
         ctx.beginPath();
         ctx.moveTo(padL, stripBase);
         ctx.lineTo(padL + plotW, stripBase);
@@ -379,39 +388,40 @@ export function WaveformCanvas({
     attnEmptyLabel,
     attnLowLabel,
     attnHighLabel,
+    secUnit,
   ]);
 
   return (
     <div className="w-full border border-border bg-bg">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
-        <span className="text-xs font-medium tracking-wide text-ink">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <span className="text-lg font-semibold tracking-wide text-ink">
           {t("oscilloscope")}
         </span>
-        <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] text-muted">
+        <div className="flex flex-wrap items-center gap-4 font-mono text-sm text-muted">
           <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-px w-4 bg-wave-raw" />
+            <span className="inline-block h-0.5 w-5 bg-wave-raw" />
             {t("traceRaw")}
           </span>
           <label className="inline-flex cursor-pointer items-center gap-1.5">
             <input
               type="checkbox"
-              className="accent-ink"
+              className="h-4 w-4 accent-ink"
               checked={showFiltered}
               onChange={(e) => onToggleFiltered(e.target.checked)}
             />
-            <span className="inline-block h-px w-4 bg-wave-filtered" />
+            <span className="inline-block h-0.5 w-5 bg-wave-filtered" />
             {t("traceFiltered")}
           </label>
           {attentionAvailable && (
             <label className="inline-flex cursor-pointer items-center gap-1.5">
               <input
                 type="checkbox"
-                className="accent-ink"
+                className="h-4 w-4 accent-ink"
                 checked={showAttention}
                 onChange={(e) => onToggleAttention(e.target.checked)}
               />
               <span
-                className={cn("inline-block h-2 w-3 rounded-sm")}
+                className={cn("inline-block h-3 w-4 rounded-sm")}
                 style={{ background: "rgba(232, 93, 4, 0.55)" }}
               />
               {t("traceAttention")}
@@ -419,7 +429,7 @@ export function WaveformCanvas({
           )}
         </div>
       </div>
-      <canvas ref={canvasRef} className="block w-full" aria-label="Waveform" />
+      <canvas ref={canvasRef} className="block w-full" aria-label={t("oscilloscope")} />
     </div>
   );
 }

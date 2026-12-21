@@ -20,21 +20,21 @@ function Metric({
   tip: string;
 }) {
   return (
-    <div className="border border-border bg-elevated px-3 py-3">
+    <div className="border border-border bg-elevated px-3.5 py-3.5">
       <Tooltip text={tip}>
         <button
           type="button"
-          className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-[10px] uppercase tracking-wider text-muted outline-none"
+          className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-sm font-medium uppercase tracking-wider text-muted outline-none"
         >
           {label}
-          <span className="font-mono text-[9px] text-muted/80" aria-hidden>
+          <span className="font-mono text-sm text-muted/80" aria-hidden>
             ⓘ
           </span>
         </button>
       </Tooltip>
-      <div className="mt-1 font-mono text-2xl leading-none text-ink">
+      <div className="mt-1 font-mono text-2xl font-semibold leading-none text-ink">
         {value}
-        {unit ? <span className="ml-1 text-sm text-muted">{unit}</span> : null}
+        {unit ? <span className="ml-1 text-base font-normal text-muted">{unit}</span> : null}
       </div>
     </div>
   );
@@ -49,12 +49,12 @@ export function HrvMetrics({ analysis, risk }: Props) {
   const { t } = useI18n();
 
   return (
-    <div className="min-w-0 border border-border bg-surface p-4">
+    <div className="min-w-0 border border-border bg-surface p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">{t("hrvPanel")}</h3>
+        <h3 className="text-lg font-semibold">{t("hrvPanel")}</h3>
         <PatientStatusBadge status={risk?.risk_status} />
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3">
         <Metric
           label={t("bpm")}
           value={fmt(analysis?.hr_bpm, 0)}
@@ -63,13 +63,13 @@ export function HrvMetrics({ analysis, risk }: Props) {
         <Metric
           label="SDNN"
           value={fmt(analysis?.sdnn_ms)}
-          unit="ms"
+          unit={t("unitMs")}
           tip={t("tipSdnn")}
         />
         <Metric
           label="RMSSD"
           value={fmt(analysis?.rmssd_ms)}
-          unit="ms"
+          unit={t("unitMs")}
           tip={t("tipRmssd")}
         />
         <Metric
@@ -78,14 +78,14 @@ export function HrvMetrics({ analysis, risk }: Props) {
           tip={t("tipSqi")}
         />
       </div>
-      <div className="mt-3 flex flex-wrap gap-4 font-mono text-xs text-muted">
+      <div className="mt-3 flex flex-wrap gap-4 font-mono text-base text-muted">
         <Tooltip text={t("tipPArr")}>
           <button
             type="button"
-            className="inline-flex items-center gap-1 border-0 bg-transparent p-0 font-mono text-xs text-muted outline-none"
+            className="inline-flex items-center gap-1 border-0 bg-transparent p-0 font-mono text-base text-muted outline-none"
           >
-            p(arr) {fmt(risk?.p_arrhythmia, 2)} · τ {fmt(risk?.threshold, 2)}
-            <span className="text-[9px]" aria-hidden>
+            {t("probArrShort")} {fmt(risk?.p_arrhythmia, 2)} · τ {fmt(risk?.threshold, 2)}
+            <span className="text-sm" aria-hidden>
               ⓘ
             </span>
           </button>
@@ -93,10 +93,10 @@ export function HrvMetrics({ analysis, risk }: Props) {
         <Tooltip text={t("tipLatency")}>
           <button
             type="button"
-            className="inline-flex items-center gap-1 border-0 bg-transparent p-0 font-mono text-xs text-muted outline-none"
+            className="inline-flex items-center gap-1 border-0 bg-transparent p-0 font-mono text-base text-muted outline-none"
           >
-            {t("latency")}: {fmt(analysis?.inference_latency_ms, 1)} ms
-            <span className="text-[9px]" aria-hidden>
+            {t("latency")}: {fmt(analysis?.inference_latency_ms, 1)} {t("unitMs")}
+            <span className="text-sm" aria-hidden>
               ⓘ
             </span>
           </button>

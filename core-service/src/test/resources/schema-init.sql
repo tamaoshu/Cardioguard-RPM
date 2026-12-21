@@ -1,4 +1,3 @@
--- CardioGuard-RPM PostgreSQL schema bootstrap
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
@@ -57,7 +56,6 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- Immutable audit trail: block UPDATE / DELETE on audit_logs
 CREATE OR REPLACE FUNCTION prevent_audit_mutation()
 RETURNS TRIGGER AS $$
 BEGIN

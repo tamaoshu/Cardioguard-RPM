@@ -34,7 +34,6 @@ def test_verify_rejects_expired() -> None:
 
 def test_verify_rejects_foreign_token_signature() -> None:
     exp = int(time.time()) + 600
-    # Signature bound to OTHER must not authorize TOKEN.
     sig = sign_telemetry_ws(OTHER, exp, SECRET)
     ok, reason = verify_telemetry_ws(TOKEN, str(exp), sig, SECRET)
     assert ok is False

@@ -37,12 +37,12 @@ export function GeneratorControl({
   const { t } = useI18n();
 
   return (
-    <div className="border border-border bg-surface p-4">
-      <h3 className="mb-3 text-sm font-medium">{t("generatorPanel")}</h3>
+    <div className="border border-border bg-surface p-5">
+      <h3 className="mb-3.5 text-lg font-semibold">{t("generatorPanel")}</h3>
 
       <div className="space-y-4">
         <label className="block space-y-1.5">
-          <span className="text-xs text-muted">{t("signalSource")}</span>
+          <span className="text-base text-muted">{t("signalSource")}</span>
           <Select
             value={value.mode}
             disabled={busy}
@@ -58,7 +58,7 @@ export function GeneratorControl({
         {value.mode === "synthetic" ? (
           <>
             <label className="block space-y-1.5">
-              <div className="flex justify-between text-xs text-muted">
+              <div className="flex justify-between text-base text-muted">
                 <span>{t("targetBpm")}</span>
                 <span className="font-mono text-ink">{value.bpm}</span>
               </div>
@@ -73,7 +73,7 @@ export function GeneratorControl({
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-xs text-muted">{t("rhythm")}</span>
+              <span className="text-base text-muted">{t("rhythm")}</span>
               <Select
                 value={value.rhythmType}
                 disabled={busy}
@@ -87,7 +87,7 @@ export function GeneratorControl({
             </label>
 
             <label className="block space-y-1.5">
-              <div className="flex justify-between text-xs text-muted">
+              <div className="flex justify-between text-base text-muted">
                 <span>{t("noiseAmplitude")}</span>
                 <span className="font-mono text-ink">{value.noiseLevel.toFixed(2)}</span>
               </div>
@@ -101,11 +101,11 @@ export function GeneratorControl({
               />
             </label>
 
-            <label className="flex items-center justify-between gap-3 text-xs text-muted">
+            <label className="flex items-center justify-between gap-3 text-base text-muted">
               <span>{t("baselineWandering")}</span>
               <input
                 type="checkbox"
-                className="h-4 w-4 accent-white"
+                className="h-5 w-5 accent-ink"
                 checked={value.baselineDrift}
                 disabled={busy}
                 onChange={(e) => onChange({ ...value, baselineDrift: e.target.checked })}
@@ -114,7 +114,7 @@ export function GeneratorControl({
           </>
         ) : (
           <label className="block space-y-1.5">
-            <span className="text-xs text-muted">{t("patientProfile")}</span>
+            <span className="text-base text-muted">{t("patientProfile")}</span>
             <Select
               value={value.profile}
               disabled={busy}
@@ -128,7 +128,7 @@ export function GeneratorControl({
         )}
 
         <label className="block space-y-1.5">
-          <div className="flex justify-between text-xs text-muted">
+          <div className="flex justify-between text-base text-muted">
             <span>{t("alertThreshold")}</span>
             <span className="font-mono text-ink">{value.threshold.toFixed(2)}</span>
           </div>

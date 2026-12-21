@@ -1,5 +1,3 @@
-"""Inference latency microbenchmark PyTorch vs ONNX."""
-
 from __future__ import annotations
 
 import argparse
@@ -127,7 +125,6 @@ def main() -> None:
     windows = X[: min(500, X.shape[0])]
 
     device = torch.device(args.device)
-    # Best-effort affinity note on Windows.
     affinity_note = "not_set"
     try:
         import psutil
@@ -169,7 +166,6 @@ def main() -> None:
         narrow = _narrow_spread_check(st)
         rows.append({"backend": backend, **st, **narrow})
 
-    # If narrow, re-run pytorch with longer warmup once and append.
     if rows[0]["looks_narrow_symmetric"]:
         print("Narrow symmetric spread detected; re-running PyTorch with warmup=200", flush=True)
         pt2 = bench_pytorch(

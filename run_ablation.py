@@ -1,5 +1,3 @@
-"""Resumable runner for the unified five-seed ECG ablation protocol."""
-
 from __future__ import annotations
 
 import argparse
@@ -187,7 +185,6 @@ def _run_one(
 
 
 def freeze_oof_selection(args: argparse.Namespace) -> dict[str, object]:
-    """Choose weights by OOF argmax only, then tune final thresholds on seed 42 OOF."""
     config_scores: dict[str, dict[str, object]] = {}
     for config in CONFIGS:
         scores: list[float] = []

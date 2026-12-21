@@ -61,7 +61,6 @@ def main() -> None:
     sqi_new = pd.read_csv(OUT / "sqi" / "summary.csv")
     alarms_new = pd.read_csv(OUT / "alarms" / "alarm_metrics.csv")
 
-    # Compute Noise->Arrhythmia at 0.10/0.70 and 0.50/0.50 directly from test_predictions.parquet
     df_preds = pd.read_parquet(OUT / "cv" / "test_predictions.parquet")
     probs = df_preds[["p_normal", "p_arr", "p_noise"]].to_numpy()
     y_true = df_preds["y_true"].to_numpy()
@@ -70,7 +69,6 @@ def main() -> None:
     n_noise_arr_01_07 = int(np.sum((y_true == 2) & (p_01_07 == 1)))
     n_noise_arr_05_05 = int(np.sum((y_true == 2) & (p_05_05 == 1)))
 
-    # OOF & train/test dataset sizes
     oof_df = pd.read_parquet(
         OLD_REV / "ablation" / "runs" / "no_attention" / "seed_42" / "oof_predictions.parquet"
     )
@@ -148,12 +146,10 @@ def main() -> None:
             kind,
         )
 
-    # 1. Corpus split_v2
     add_row("split_v2: навчальна вибірка (вікон)", "47 287", "текст роботи / docs/evaluation/README.md", f"{n_train:,}".replace(",", " "), "0", "НІ", "dataset")
     add_row("split_v2: тестова вибірка (вікон)", "29 078 (старий ch3 JSON: 32 053)", "текст роботи / reports/chapter3_metrics.json", f"{n_test:,}".replace(",", " "), "0 (vs старий JSON: −2 975)", "НІ (vs ch3 JSON: ТАК)", "dataset")
     add_row("split_v2: груп пацієнтів у тесті", "26", "текст роботи", str(n_test_groups), "0", "НІ", "dataset")
 
-    # 2. Deployed model (final)
     fin = abl_new.loc[abl_new["config"] == "final"].iloc[0]
     cmp_metric("Розгорнута модель (5 seed): Macro F1 (mean)", 0.872, "текст роботи", float(fin["macro_f1_mean"]), 4)
     cmp_metric("Розгорнута модель (5 seed): Macro F1 (std)", 0.009, "текст роботи", float(fin["macro_f1_std"]), 4)
@@ -170,7 +166,6 @@ def main() -> None:
     cmp_metric("Розгорнута модель (seed 42): Min Recall", 0.841, "текст роботи", float(onnx_eval["min_recall"]), 4)
     cmp_metric("Розгорнута модель (seed 42): MIT-BIH Macro F1", 0.893, "текст роботи", float(onnx_eval["mitbih_macro_f1"]), 4)
 
-    # 3. 6 recipes & pairwise diffs
     recipe_targets = [
         ("baseline", 0.865),
         ("+EMA", 0.873),
@@ -187,7 +182,6 @@ def main() -> None:
         r = pair_new[(pair_new["config_a"] == a) & (pair_new["config_b"] == b) & (pair_new["metric"] == metric)].iloc[0]
         return float(r["delta_a_minus_b_mean_over_seeds"]), float(r["patient_bootstrap_ci_low"]), float(r["patient_bootstrap_ci_high"]), bool(r["significant_95pct"])
 
-    # Contributions: b - a (since table stores a - b)
     d_ema, lo, hi, sig = _pair_delta("baseline", "+EMA")
     cmp_metric("Парна різниця Macro F1: внесок +EMA (+EMA − baseline)", 0.008, "текст роботи", -d_ema, 4)
     d_thr, lo, hi, sig = _pair_delta("+EMA", "+EMA+thresholds_0.50_0.50")
@@ -197,7 +191,6 @@ def main() -> None:
     d_aug, lo, hi, sig = _pair_delta("+EMA+thresholds_0.50_0.50", "without_augmentation")
     cmp_metric("Парна різниця Macro F1: внесок аугментації (+аугм − без аугм)", 0.000, "текст роботи", d_aug, 4)
 
-    # 4. Inference latency
     pt_new = lat_new.loc[lat_new["backend"] == "pytorch"].iloc[0]
     ox_new = lat_new.loc[lat_new["backend"] == "onnx"].iloc[0]
     pt_old = lat_old.loc[lat_old["backend"] == "pytorch"].iloc[0]
@@ -223,7 +216,6 @@ def main() -> None:
     cmp_perf("Частка кроку 1000 мс (ONNX середня)", 0.71, "текст роботи", float(ox_new["mean_ms"]) / 1000.0 * 100.0, "%", 2)
     cmp_perf("Частка кроку 1000 мс (ONNX макс.)", 1.27, "текст роботи", float(ox_new["max_ms"]) / 1000.0 * 100.0, "%", 2)
 
-    # 5. RSS memory
     rss_min_new = float(rss_new["rss_min_mib"])
     rss_max_new = float(rss_new["rss_max_mib"])
     rss_delta_new = rss_max_new - rss_min_new
@@ -232,7 +224,6 @@ def main() -> None:
     cmp_perf("RSS коливання Δ (600 с)", 0.21, "текст роботи", rss_delta_new, "МіБ", 2)
     cmp_perf("Розмір серіалізованого повідомлення", 1928.0, "текст роботи", float(rss_new["message_size_bytes"]), "Б", 0)
 
-    # 6. BackpressureQueue
     in_q_new = int(bp1_new["produced"]) - int(bp1_new["consumed"]) - int(bp1_new["dropped"])
     drop_pct_new = float(bp1_new["dropped"]) / float(bp1_new["produced"]) * 100.0
     cmp_perf("Черга 60/20: згенеровано кадрів", 1201, "текст роботи / old JSON", float(bp1_new["produced"]), "", 0)
@@ -258,7 +249,6 @@ def main() -> None:
     cmp_perf("Черга ramp 10→30/10: ефективна частота виробника", float(bp2_old["effective_producer_hz"]), "private/.../backpressure_ramp_10_30.json", float(bp2_new["effective_producer_hz"]), "Гц", 2)
     cmp_perf("Черга ramp 10→30/10: ефективна частота споживача", float(bp2_old["effective_consumer_hz"]), "private/.../backpressure_ramp_10_30.json", float(bp2_new["effective_consumer_hz"]), "Гц", 2)
 
-    # 7. k6 scenarios
     k6_pairs = [
         ("smoke: patients_list p50", ROOT / "load-tests/results/smoke.json", OUT / "perf/k6_smoke_summary.json", "http_req_duration{name:patients_list}", "med", "load-tests/results/smoke.json"),
         ("smoke: patients_list p95", ROOT / "load-tests/results/smoke.json", OUT / "perf/k6_smoke_summary.json", "http_req_duration{name:patients_list}", "p(95)", "load-tests/results/smoke.json"),
@@ -281,7 +271,6 @@ def main() -> None:
         if ov is not None and nv is not None:
             cmp_perf(label, float(ov), src, float(nv), "мс", 2)
 
-    # New k6 p99 values (not recorded in old summary-export)
     for label, new_p, mkey in [
         ("smoke: patients_list p99", OUT / "perf/k6_smoke_summary.json", "http_req_duration{name:patients_list}"),
         ("doctor_api: patients_list p99", OUT / "perf/k6_doctor_api_summary.json", "http_req_duration{name:patients_list}"),
@@ -295,7 +284,6 @@ def main() -> None:
         if nv is not None:
             add_row(label, "немає джерела", "відсутній у старому export", f"{_comma(float(nv), 2)} мс", "—", "НІ", "perf")
 
-    # k6 error rates & NFR2 & soap_report
     for sc, old_p, new_p, src in [
         ("smoke: http_req_failed", ROOT / "load-tests/results/smoke.json", OUT / "perf/k6_smoke_summary.json", "load-tests/results/smoke.json"),
         ("doctor_api: http_req_failed", OLD_REV / "perf/k6_doctor_api_summary.json", OUT / "perf/k6_doctor_api_summary.json", "private/.../k6_doctor_api_summary.json"),
@@ -316,7 +304,6 @@ def main() -> None:
     add_row("soap_report: http_req_failed", f"{_comma(soap_ov_fail, 2)} %", "private/.../k6_soap_report_summary.json", f"{_comma(soap_nv_fail, 2)} %", f"{_comma(soap_nv_fail - soap_ov_fail, 2)} п.п.", "НІ", "k6")
     add_row("NFR2 (doctor p95 < 1000 мс @ ~50 VU)", "PASS", "private/.../k6_table.md", "ВИКОНАНО (doctor_api: vus_max=50 / пік 49 VU, 13 756 HTTP-запитів за 100,48 с, 0,00 % помилок; p95: list 8,45 / detail 8,81 / alerts 26,61 мс; auth_login p95 271,42 мс)", "підтверджено з VU та запитами", "НІ", "k6")
 
-    # 8. SQI & Alarms
     cmp_metric("SQI: вікна Шум→Аритмія (0,10/0,70)", 382, "текст роботи", n_noise_arr_01_07, 0)
     cmp_metric("SQI: вікна Шум→Аритмія (0,50/0,50)", 220, "текст роботи", n_noise_arr_05_05, 0)
 
@@ -333,14 +320,12 @@ def main() -> None:
     cmp_metric("SQI ROC-AUC (Шум проти решти): kSQI (sqi_c_ksqi)", 0.899, "текст роботи", _sqi_auc("sqi_c_ksqi"), 4)
     cmp_metric("SQI ROC-AUC (Шум проти решти): сирий сигнал (sqi_b_raw)", 0.307, "текст роботи", _sqi_auc("sqi_b_raw"), 4)
 
-    # Save CSV
     csv_path = OUT / "changes_report.csv"
     with csv_path.open("w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=["category", "metric", "old_value", "old_source", "new_value", "change", "exceeds_threshold"])
         w.writeheader()
         w.writerows(rows)
 
-    # Build significant-changes section
     changed_rows = [r for r in rows if r["exceeds_threshold"].startswith("ТАК")]
     sig_pairs = pair_new[(pair_new["metric"] == "macro_f1") & (pair_new["significant_95pct"]) & (pair_new["config_a"] != "reference_old_final") & (pair_new["config_b"] != "reference_old_final")]
 
@@ -397,7 +382,6 @@ def main() -> None:
             f"| {r['metric']} | {r['old_value']} | {r['old_source']} | {r['new_value']} | {r['change']} | {r['exceeds_threshold']} |"
         )
 
-    # Extra detailed tables requested for thesis Section 3.4 / 3.5
     md_lines.extend(
         [
             "",

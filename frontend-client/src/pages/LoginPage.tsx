@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Activity } from "lucide-react";
+import { ThemeSwitch } from "../components/ThemeSwitch";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { useAuth } from "../hooks/useAuth";
 import { useI18n } from "../i18n/I18nContext";
+import { translateErrorMessage } from "../i18n/formatters";
 
 export function LoginPage() {
   const { user, login, loading, error, clearError } = useAuth();
@@ -36,29 +38,32 @@ export function LoginPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-bg px-4">
-      <div className="w-full max-w-md border border-border bg-surface p-8">
+      <div className="w-full max-w-lg border border-border bg-surface p-8">
         <div className="mb-8 flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            <Activity className="h-7 w-7" strokeWidth={1.5} />
+            <Activity className="h-8 w-8" strokeWidth={1.5} />
             <div>
-              <h1 className="text-xl font-semibold tracking-wide">CardioGuard</h1>
-              <p className="text-sm text-muted">{t("loginSubtitle")}</p>
+              <h1 className="text-3xl font-semibold tracking-wide">CardioGuard</h1>
+              <p className="text-base text-muted">{t("loginSubtitle")}</p>
             </div>
           </div>
-          <select
-            aria-label={t("language")}
-            className="border border-border bg-elevated px-2 py-1 text-xs"
-            value={locale}
-            onChange={(e) => setLocale(e.target.value === "en" ? "en" : "uk")}
-          >
-            <option value="uk">UK</option>
-            <option value="en">EN</option>
-          </select>
+          <div className="flex items-center gap-2">
+            <ThemeSwitch compact />
+            <select
+              aria-label={t("language")}
+              className="border border-border bg-elevated px-3 py-1.5 text-base text-ink"
+              value={locale}
+              onChange={(e) => setLocale(e.target.value === "en" ? "en" : "uk")}
+            >
+              <option value="uk">Українська</option>
+              <option value="en">English</option>
+            </select>
+          </div>
         </div>
 
         <form className="space-y-4" onSubmit={onSubmit}>
           <label className="block space-y-1.5">
-            <span className="text-xs text-muted">{t("email")}</span>
+            <span className="text-base text-muted">{t("email")}</span>
             <Input
               type="email"
               autoComplete="username"
@@ -68,7 +73,7 @@ export function LoginPage() {
             />
           </label>
           <label className="block space-y-1.5">
-            <span className="text-xs text-muted">{t("password")}</span>
+            <span className="text-base text-muted">{t("password")}</span>
             <Input
               type="password"
               autoComplete="current-password"
@@ -78,14 +83,14 @@ export function LoginPage() {
             />
           </label>
 
-          {error ? <p className="text-sm text-ink">{error}</p> : null}
+          {error ? <p className="text-base text-ink">{translateErrorMessage(error, t)}</p> : null}
 
           <Button type="submit" className="w-full" disabled={submitting}>
             {submitting ? t("loading") : t("signIn")}
           </Button>
         </form>
 
-        <p className="mt-6 font-mono text-[11px] text-muted">{t("loginHint")}</p>
+        <p className="mt-6 font-mono text-sm text-muted">{t("loginHint")}</p>
       </div>
     </div>
   );

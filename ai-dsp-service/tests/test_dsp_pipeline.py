@@ -55,7 +55,6 @@ async def test_display_preview_band_differs_from_inference_band() -> None:
 
     assert F_HIGH_DISPLAY > F_HIGH
     rng = np.random.default_rng(0)
-    # Mix low-rate beat-like pulse with mid-band content around ~20 Hz.
     t = np.arange(400, dtype=np.float64) / 100.0
     signal = np.sin(2 * np.pi * 1.5 * t) + 0.4 * np.sin(2 * np.pi * 20.0 * t)
     signal += 0.05 * rng.normal(size=t.shape)
@@ -64,7 +63,6 @@ async def test_display_preview_band_differs_from_inference_band() -> None:
     sos_display = design_bandpass_sos(fs=100, f_high=F_HIGH_DISPLAY)
     model = bandpass_filter(signal, fs=100, sos=sos_model)
     display = bandpass_filter(signal, fs=100, sos=sos_display)
-    # Display path should retain more energy (wider passband).
     assert float(np.std(display)) > float(np.std(model))
 
 
@@ -116,7 +114,6 @@ def test_pre_filter_ksqi_maps_below_threshold_to_unreliable_score() -> None:
 
     rng = np.random.default_rng(2)
     noise = rng.normal(0.0, 1.0, size=WINDOW_SAMPLES)
-    # White noise kurtosis ≈ 0 < OOF Youden threshold → quality score 0.
     score = resolve_sqi(
         raw_window=noise,
         filtered_window=noise,
@@ -132,6 +129,38 @@ def test_hrv_on_synthetic_normal() -> None:
     norm = (samples - samples.mean()) / (samples.std() + 1e-8)
     metrics = compute_cardio_metrics(norm)
     assert metrics.heart_rate_bpm == 0.0 or 40.0 <= metrics.heart_rate_bpm <= 180.0
+
+@pytest.mark.asyncio
+async def test_filter_chunk_preview_has_no_chunk_boundary_downward_spikes() -> None:
+    from scipy.signal import find_peaks, sosfilt, sosfilt_zi
+
+    buf = ECGRingBuffer()
+    engine = SyntheticSignalEngine(
+        params=SyntheticParams(bpm=75, rhythm_type="normal", noise_level=0.0)
+    )
+    chunks: list[np.ndarray] = []
+    previews: list[float] = []
+    for _ in range(300):
+        raw = engine.generate_batch(10).samples
+        chunks.append(raw)
+        await buf.append_samples(raw.tolist())
+        previews.extend(await buf.filter_chunk_preview(raw.tolist()))
+
+    raw_all = np.concatenate(chunks)
+    streamed = np.asarray(previews, dtype=np.float64)
+    zi0 = sosfilt_zi(buf._sos_display) * float(raw_all[0])  # noqa: SLF001
+    continuous, _ = sosfilt(buf._sos_display, raw_all, zi=zi0)  # noqa: SLF001
+
+    assert np.allclose(streamed, continuous, atol=1e-12)
+    assert float(np.min(streamed)) > -0.45
+
+    peaks, _ = find_peaks(raw_all, distance=33, height=0.9)
+    assert peaks.size >= 30
+    for p in peaks:
+        lo = max(0, int(p) - 1)
+        hi = min(streamed.size, int(p) + 2)
+        assert float(np.max(streamed[lo:hi])) > 0.8
+
 
 @pytest.mark.asyncio
 async def test_backpressure_drop_oldest() -> None:

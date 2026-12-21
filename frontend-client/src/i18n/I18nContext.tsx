@@ -44,10 +44,6 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }
   }, []);
 
-  useEffect(() => {
-    document.documentElement.lang = locale;
-  }, [locale]);
-
   const t = useCallback(
     (key: TranslationKey, vars?: Record<string, string | number>) => {
       const template = translations[locale][key] ?? translations.en[key] ?? key;
@@ -55,6 +51,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     },
     [locale],
   );
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.title = t("pageTitle");
+  }, [locale, t]);
 
   const value = useMemo(() => ({ locale, setLocale, t }), [locale, setLocale, t]);
 

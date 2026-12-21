@@ -1,5 +1,3 @@
-"""Prediction artifact I/O shared by training and post-hoc analysis."""
-
 from __future__ import annotations
 
 import hashlib

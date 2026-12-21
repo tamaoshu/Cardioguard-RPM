@@ -1,5 +1,3 @@
-"""Unit tests for Session-4 offline alarm replay."""
-
 from __future__ import annotations
 
 import pandas as pd
@@ -18,7 +16,6 @@ def test_structural_min_latency_k2() -> None:
 
 
 def test_theta_below_floor_priority() -> None:
-    # θ=0.20, p in [θ, floor) → NORMAL (not CRITICAL).
     assert (
         classify_risk_session4(
             0.25,
@@ -55,9 +52,6 @@ def test_noise_veto_blocks_critical() -> None:
 
 
 def test_hop_gap_breaks_streak_and_latency_k2() -> None:
-    # Two adjacent CRITICAL arrhythmia windows at fs=360 → one alert at K=2.
-    # Starts 0 and 720 (= 2 s * 360). Alert time = 720/360 + 10 = 12 s.
-    # Episode t0 = 0 → latency 12 s (= structural min).
     fs = 360
     step = 720
     bundle = replay_record(
@@ -76,7 +70,6 @@ def test_hop_gap_breaks_streak_and_latency_k2() -> None:
     assert len(bundle.episodes) == 1
     assert bundle.detection_latency_sec == [12.0]
 
-    # Non-adjacent third window alone cannot fire K=2 after reset.
     gapped = replay_record(
         100,
         [0, step, 10_000],
@@ -90,7 +83,7 @@ def test_hop_gap_breaks_streak_and_latency_k2() -> None:
         sqi_barrier=False,
     )
     assert len(gapped.alerts) == 1
-    assert len(gapped.episodes) == 2  # gap splits arrhythmia series
+    assert len(gapped.episodes) == 2
 
 
 def test_noise_windows_do_not_alert() -> None:
@@ -113,7 +106,6 @@ def test_noise_windows_do_not_alert() -> None:
 
 def test_selector_ignores_test_rows() -> None:
     rows = []
-    # OOF/all: only θ=0.8,K=2,pre_filter meets sens>=0.90 with lowest FA.
     for theta, k, sqi, sens, fa in [
         (0.5, 1, "none", 0.95, 10.0),
         (0.8, 2, "pre_filter_ksqi", 0.92, 1.0),
@@ -134,7 +126,6 @@ def test_selector_ignores_test_rows() -> None:
                 "latency_p90_sec": 14.0,
             }
         )
-    # Tempting test row must not be used.
     rows.append(
         {
             "split": "test",
@@ -171,4 +162,4 @@ def test_summarize_ppv_nan_when_no_alerts() -> None:
     )
     stats = summarize_replay([empty], k=2)
     assert stats["n_alerts"] == 0
-    assert stats["ppv"] != stats["ppv"]  # NaN
+    assert stats["ppv"] != stats["ppv"]

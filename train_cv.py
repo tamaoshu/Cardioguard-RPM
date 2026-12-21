@@ -1,27 +1,3 @@
-"""Patient-grouped K-fold cross-validation training for CardioClassifier.
-
-Why: a single small validation split (~11 patients) made epoch / threshold selection
-unreliable (val recall for AFib differed from held-out test recall by 0.3+). Here every
-patient of the *training* file is validated exactly once (out-of-fold, OOF), so the
-number of training epochs and the decision thresholds are chosen from all patients.
-
-Protocol
---------
-1. ``StratifiedGroupKFold`` over the train NPZ (groups = semantic
-   ``patient_group``): a patient never appears in both sides of a fold.
-2. Each fold is trained for a fixed ``--epochs`` budget (cosine LR, EMA weights); OOF
-   probabilities are stored after every epoch.
-3. The epoch is chosen from the *pooled* OOF curve (3-epoch moving average of the
-   balanced selection score), thresholds are calibrated on the pooled OOF probabilities.
-4. A final model is trained on ALL training patients with the same schedule and stopped
-   at the chosen epoch.
-5. Test inference is a separate ``--evaluate-only`` phase after the cross-config OOF
-   selection file has been frozen.
-
-Outputs go to ``models/cv`` (not the active ``models/`` files) so the existing model is
-untouched.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -110,7 +86,6 @@ def fit(
     y_va: np.ndarray | None = None,
     stop_epoch: int | None = None,
 ) -> tuple[nn.Module, np.ndarray | None, list[np.ndarray]]:
-    """Train with the shared recipe and return validation probabilities per epoch."""
     set_seed(seed)
     model = CardioClassifier(
         num_classes=NUM_CLASSES,
@@ -196,7 +171,6 @@ def _plot_cv_curve(
 
 
 def evaluate_checkpoint(args: argparse.Namespace) -> None:
-    """Run the already-selected checkpoint on test and persist probabilities only."""
     device = torch.device("cuda" if torch.cuda.is_available() and not args.cpu else "cpu")
     test = load_dataset_bundle(args.test_npz)
     checkpoint_path = args.models_dir / "model_best.pt"
@@ -281,7 +255,6 @@ def run_cv(args: argparse.Namespace) -> None:
         fold_probs.append(probs)
         fold_val_indices.append(va_idx)
 
-    # ---- pooled out-of-fold analysis across all training patients -------------------
     y_oof = np.concatenate(fold_true)
     n_epochs = len(fold_probs[0])
     macro, select, recall = [], [], []
@@ -321,14 +294,11 @@ def run_cv(args: argparse.Namespace) -> None:
     )
     _plot_cv_curve(pooled, best_epoch, args.figures_dir / "cv_curve.png")
 
-    # ---- thresholds from pooled OOF probabilities (default pair kept unless clear gain)
     oof_probs = np.concatenate([fp[best_epoch - 1] for fp in fold_probs])
     oof_tau, oof_noise, oof_summary = calibrate_thresholds(y_oof, oof_probs)
     if args.calibrate_thresholds:
         tau, noise_thr, cal_summary = oof_tau, oof_noise, oof_summary
     else:
-        # OOF-tuned thresholds did not transfer to the held-out patients (train patients
-        # have harder AFib than test patients), so defaults are used unless requested.
         tau, noise_thr = DEFAULT_TAU_AFIB, NOISE_OVERRIDE_THRESHOLD
         cal_summary = {"tau": tau, "noise_threshold": noise_thr, "source": "defaults"}
     logger.info(
@@ -357,14 +327,12 @@ def run_cv(args: argparse.Namespace) -> None:
     )
     logger.info("Wrote %s", args.oof_predictions)
 
-    # ---- final model on ALL training patients, stopped at the chosen epoch ----------
     logger.info("=== Final model on all %d training patients (stop at epoch %d) ===",
                 np.unique(patient_groups).size, best_epoch)
     final_model, _, _ = fit(
         X_all, y_all, args, device, seed=args.seed, stop_epoch=best_epoch
     )
 
-    # ---- artefacts (separate dir; active models/ files are not touched) -------------
     args.models_dir.mkdir(parents=True, exist_ok=True)
     ckpt_path = args.models_dir / "model_best.pt"
     save_checkpoint(

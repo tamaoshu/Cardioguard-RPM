@@ -1,5 +1,3 @@
-
-
 from __future__ import annotations
 
 import asyncio
@@ -250,7 +248,6 @@ async def ws_telemetry_ingest(
         settings.telemetry_ws_secret,
     )
     if not ok:
-        # Accept then close with policy violation so clients get a WS close code.
         await websocket.accept()
         await websocket.close(code=1008, reason=f"unauthorized:{reason}")
         return

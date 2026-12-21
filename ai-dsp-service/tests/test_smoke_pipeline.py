@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -46,7 +45,7 @@ async def test_pipeline_publishes_packets_without_broker() -> None:
     )
 
     for _ in range(160):
-        await pipeline._tick()  # noqa: SLF001 — intentional smoke harness
+        await pipeline._tick()  # noqa: SLF001
 
     assert pipeline.packets_published == 160
     assert pipeline.last_analysis is not None
@@ -82,7 +81,6 @@ def test_onnx_latency_budget() -> None:
 
 
 def test_deployed_model_is_final_config() -> None:
-    """Deployed ONNX = split_v2 FINAL_CONFIG: no attention, thresholds 0.10/0.70."""
     if not MODEL_PATH.is_file():
         pytest.skip(f"ONNX model missing: {MODEL_PATH}")
 

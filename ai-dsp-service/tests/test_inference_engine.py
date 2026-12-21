@@ -15,8 +15,8 @@ from app.inference_engine import (
 @pytest.mark.parametrize(
     ("probs", "expected"),
     [
-        ((0.10, 0.15, 0.75), NOISE_CLASS),  # noise override wins
-        ((0.30, 0.15, 0.55), PATHOLOGY_CLASS),  # p_arr >= 0.10, noise below 0.70
+        ((0.10, 0.15, 0.75), NOISE_CLASS),
+        ((0.30, 0.15, 0.55), PATHOLOGY_CLASS),
         ((0.92, 0.05, 0.03), NORMAL_CLASS),
     ],
 )

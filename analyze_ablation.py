@@ -1,5 +1,3 @@
-"""Compute all ablation metrics and patient-level uncertainty from saved probabilities."""
-
 from __future__ import annotations
 
 import argparse
@@ -544,7 +542,6 @@ def _write_cv_vs_test(in_dir: Path, out_dir: Path, seed: int) -> None:
     lines = ["# CV проти test", ""]
     legacy_path = ROOT / "reports" / "cv_report.json"
     if legacy_path.is_file():
-        # Optional: legacy 06 CV report (ext_v3 split with patient leakage).
         legacy_report = json.loads(legacy_path.read_text(encoding="utf-8"))
         chosen = int(legacy_report["chosen_epoch"]) - 1
         legacy_oof_arr = float(legacy_report["oof"]["recall_per_epoch"][chosen][1])

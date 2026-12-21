@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import hashlib
@@ -106,7 +105,6 @@ class CardioInferenceEngine:
                 self._attention_name = name
                 break
         if self._attention_name is None and len(self._output_names) >= 2:
-            # Dual-output export without an explicit "attention" name.
             self._attention_name = self._output_names[1]
         meta = dict(self._session.get_modelmeta().custom_metadata_map)
         self.tau_arrhythmia: float = _threshold_from_metadata(

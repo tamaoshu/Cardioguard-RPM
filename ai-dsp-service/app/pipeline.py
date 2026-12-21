@@ -110,6 +110,7 @@ class TelemetryPipeline:
         else:
             await self.generator.start()
         if previous != mode:
+            await self.buffer.reset_preview_state()
             logger.info(
                 "Session %s feed_mode %s → %s",
                 self.telemetry_token,
@@ -129,7 +130,7 @@ class TelemetryPipeline:
         await self.apply_control(msg)
 
     async def apply_control(self, msg: ControlMessage) -> dict[str, Any]:
-        
+        prev_mode = self.generator.mode
         if msg.command in {
             "START_GENERATOR",
             "UPDATE_GENERATOR",
@@ -148,6 +149,12 @@ class TelemetryPipeline:
             baseline_drift=msg.params.baseline_drift,
             profile=msg.params.profile,
         )
+        if (
+            msg.command in {"START_GENERATOR", "STOP_GENERATOR"}
+            or (msg.command == "SWITCH_MODE" and self.generator.mode != prev_mode)
+            or (msg.mode is not None and msg.mode != prev_mode)
+        ):
+            await self.buffer.reset_preview_state()
         logger.info(
             "Control applied token=%s command=%s mode=%s params=%s",
             self.telemetry_token,

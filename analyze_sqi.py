@@ -1,5 +1,3 @@
-"""SQI audit on FINAL_CONFIG predictions (post-filter vs alternatives)."""
-
 from __future__ import annotations
 
 import argparse
@@ -97,13 +95,6 @@ def _scores_for_windows(
     *,
     is_mixture: bool,
 ) -> dict[str, float]:
-    """Compute SQI variants for one window.
-
-    Production ring-buffer SQI runs after the 0.5–8 Hz filter on peak-normalized
-    (~1.5) streams. Offline NPZ windows are ADC-scale, so ``sqi_a_current`` uses
-    the same peak-normalize then ``compute_sqi``; ``sqi_a_adc_clip`` shows the
-    literal ADC-scale clip artefact.
-    """
     out: dict[str, float] = {
         "sqi_a_current": float("nan"),
         "sqi_a_band_noclip": float("nan"),
@@ -116,7 +107,6 @@ def _scores_for_windows(
     }
 
     if is_mixture or filt_win is None or raw_win is None:
-        # Mixture: only model-input X is available (already band-limited + z-scored).
         x = np.asarray(model_x, dtype=np.float64)
         out["signal_source"] = "model_input_mixture" if is_mixture else "model_input_fallback"
         out["sqi_a_current"] = compute_sqi_with_clip(x)
@@ -287,7 +277,6 @@ def summarize_variants(
         finite = np.isfinite(scores)
         auc = noise_roc_auc(scores[finite], y_true[finite]) if finite.any() else float("nan")
         below = noise_to_arr & finite & (scores < SQI_THRESHOLD)
-        # kSQI is not a 0–1 score; 0.45 threshold is reported but flagged.
         uses_045 = col != "sqi_c_ksqi"
         class_stats = {}
         for label, name in LABEL_NAMES.items():
@@ -334,7 +323,6 @@ def run_alert_ablation(
     k_values: tuple[int, ...] = (1, 2, 3),
     theta: float = 0.70,
 ) -> pd.DataFrame:
-    """Offline streaming ablation on non-mixture records only."""
     stream = frame.loc[frame["noise_start"] < 0].copy()
     rows: list[dict[str, Any]] = []
     score_cols = {
@@ -343,7 +331,6 @@ def run_alert_ablation(
         "sqi_b_raw": "sqi_b_raw",
         "sqi_c_qrs": "sqi_c_qrs",
     }
-    # Optional kSQI with Youden threshold supplied by caller via frame attrs.
     ksqi_thr = frame.attrs.get("ksqi_threshold")
     if ksqi_thr is not None:
         score_cols["sqi_c_ksqi"] = "sqi_c_ksqi"
@@ -361,11 +348,7 @@ def run_alert_ablation(
                     barrier = False
                     sqi_min = SQI_THRESHOLD
                 elif barrier_name == "sqi_c_ksqi":
-                    # Gate when kSQI is *below* Youden threshold (low kurtosis → noise).
                     sqi = g[col].to_numpy(dtype=np.float64)
-                    # Map to synthetic 0/1 vs sqi_min by comparing to Youden cut.
-                    # classify_risk uses sqi < sqi_min → UNRELIABLE.
-                    # Encode: pass score=1 if ksqi >= thr else 0, with sqi_min=0.5.
                     sqi = (sqi >= float(ksqi_thr)).astype(np.float64)
                     barrier = True
                     sqi_min = 0.5
@@ -435,7 +418,6 @@ def decide_configuration(
     oof_summary: pd.DataFrame,
     oof_alerts: pd.DataFrame,
 ) -> dict[str, Any]:
-    """Select SQI option from OOF only. Test is reported later, never used here."""
     baseline_false = int(
         oof_alerts.loc[
             (oof_alerts["barrier"] == "none") & (oof_alerts["k"] == 2),
@@ -674,12 +656,8 @@ def main() -> None:
         split_name="test",
     )
 
-    # kSQI Youden threshold from OOF only (Noise positive uses -ksqi? No:
-    # higher kurtosis → cleaner ECG. Gate UNRELIABLE when kSQI < thr.
     oof_ksqi = oof_frame["sqi_c_ksqi"].to_numpy(dtype=np.float64)
     oof_noise = (oof_frame["y_true"].to_numpy() == 2).astype(np.int64)
-    # youden_threshold on scores where higher ⇒ more Noise would invert;
-    # use -ksqi so higher score = more Noise-like for roc_curve positive class.
     ksqi_thr = -youden_threshold(-oof_ksqi, oof_noise)
     oof_frame.attrs["ksqi_threshold"] = float(ksqi_thr)
     test_frame.attrs["ksqi_threshold"] = float(ksqi_thr)
@@ -717,7 +695,6 @@ def main() -> None:
         )
 
     decision = decide_configuration(oof_summary, oof_alerts)
-    # If alignment failed, do not trust pre-filter adoption.
     if not oof_align["align_ok_median_ge_0_99"] or not test_align["align_ok_median_ge_0_99"]:
         decision = {
             **decision,
@@ -730,8 +707,6 @@ def main() -> None:
             "alignment_blocked": True,
         }
 
-    # If OOF adopts but test does not confirm fewer alerts, keep option code-ready
-    # but do not recommend for Session 4.
     if decision.get("adopt_new_option"):
         chosen = decision["chosen_variant"]
         barrier = {
