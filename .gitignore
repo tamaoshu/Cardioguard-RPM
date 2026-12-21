@@ -46,7 +46,6 @@ npm-debug.log*
 
 # Datasets & large binary artifacts
 data/raw/
-data/processed/
 data/external/
 *.npz
 

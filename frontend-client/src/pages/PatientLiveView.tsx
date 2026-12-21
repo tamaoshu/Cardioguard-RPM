@@ -13,7 +13,10 @@ import { interpolate } from "../i18n/translations";
 import {
   downloadReportPdf,
   generateSoapReport,
+  getReport,
+  listReports,
   type ClinicalReport,
+  type ClinicalReportSummary,
 } from "../api/reportsApi";
 import { sendTelemetryControl } from "../api/telemetryApi";
 import { AlertList } from "../components/AlertList";
@@ -76,6 +79,7 @@ export function PatientLiveView() {
   const [soapError, setSoapError] = useState<string | null>(null);
   const [soapMessage, setSoapMessage] = useState<string | null>(null);
   const [soapReport, setSoapReport] = useState<ClinicalReport | null>(null);
+  const [soapHistory, setSoapHistory] = useState<ClinicalReportSummary[]>([]);
   const soapGenIdRef = useRef(0);
   const [clearBusy, setClearBusy] = useState(false);
   const [clearMessage, setClearMessage] = useState<string | null>(null);
@@ -130,6 +134,8 @@ export function PatientLiveView() {
 
   useEffect(() => {
     let cancelled = false;
+    setSoapReport(null);
+    setSoapHistory([]);
     (async () => {
       try {
         const data = await getPatient(patientId);
@@ -138,8 +144,19 @@ export function PatientLiveView() {
         setPatient(data);
         setGenerator(resolveInitialGenerator(data.id, data.alertThreshold));
         reset();
-        const alerts = await listAlerts(patientId);
-        if (!cancelled) setAlerts(alerts);
+        const [alerts, reports] = await Promise.all([
+          listAlerts(patientId),
+          listReports(patientId).catch(() => [] as ClinicalReportSummary[]),
+        ]);
+        if (cancelled) return;
+        setAlerts(alerts);
+        setSoapHistory(reports);
+        if (reports.length > 0) {
+          const latest = await getReport(patientId, reports[0].id).catch(() => null);
+          if (!cancelled && latest) {
+            setSoapReport(latest);
+          }
+        }
       } catch (err) {
         if (!cancelled) setLoadError(apiErrorMessage(err, t("errorGeneric")));
       }
@@ -235,6 +252,10 @@ export function PatientLiveView() {
       const report = await generateSoapReport(patient.id, 30);
       if (genId !== soapGenIdRef.current) return;
       setSoapReport(report);
+      setSoapHistory((prev) => [
+        { id: report.id, patientId: report.patientId, createdAt: report.createdAt },
+        ...prev.filter((r) => r.id !== report.id),
+      ]);
       setSoapMessage(t("soapReady"));
       setSoapOpen(true);
     } catch (err) {
@@ -245,6 +266,25 @@ export function PatientLiveView() {
       if (genId === soapGenIdRef.current) setSoapBusy(false);
     }
   }, [patient, soapBusy, t]);
+
+  const onSelectReport = useCallback(
+    async (reportId: string) => {
+      if (!patient) return;
+      setSoapError(null);
+      if (soapReport?.id === reportId) {
+        setSoapOpen(true);
+        return;
+      }
+      try {
+        const report = await getReport(patient.id, reportId);
+        setSoapReport(report);
+        setSoapOpen(true);
+      } catch (err) {
+        setSoapError(apiErrorMessage(err, t("errorGeneric")));
+      }
+    },
+    [patient, soapReport?.id, t],
+  );
 
   const onDownloadPdf = useCallback(async () => {
     if (!soapReport) return;
@@ -423,6 +463,33 @@ export function PatientLiveView() {
               <p className="mt-2 text-xs text-muted">{soapMessage}</p>
             ) : null}
             {soapError ? <p className="mt-2 text-xs text-ink">{soapError}</p> : null}
+            {soapHistory.length > 0 ? (
+              <div className="mt-3 border-t border-border pt-3">
+                <div className="mb-1.5 text-xs font-medium text-muted">
+                  {t("soapHistory")} ({soapHistory.length})
+                </div>
+                <ul className="flex max-h-36 flex-col gap-1 overflow-y-auto">
+                  {soapHistory.map((item) => {
+                    const active = soapReport?.id === item.id;
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          onClick={() => void onSelectReport(item.id)}
+                          className={`w-full truncate px-2 py-1 text-left font-mono text-xs transition-colors ${
+                            active
+                              ? "bg-ink text-surface"
+                              : "border border-border text-ink hover:bg-surface-alt"
+                          }`}
+                        >
+                          {new Date(item.createdAt).toLocaleString()}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : null}
           </div>
 
           {isDemoPatient(patient.telemetryToken) ? (
