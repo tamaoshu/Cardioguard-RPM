@@ -54,4 +54,20 @@ docker compose up --build
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 ```
 
+## Міграція PostgreSQL (групування подій тривог)
+
+`infra/postgres/init.sql` виконується лише на порожньому томі. Якщо ви оновлюєте систему поверх **наявного** тому `postgres_data` (не видаляючи дані), застосуйте ідемпотентний скрипт міграції перед або одразу після запуску PostgreSQL:
+
+```bash
+docker compose exec -T postgres psql -U cardioguard -d cardioguard < infra/postgres/migrations/2026_12_alert_events.sql
+```
+
+У Windows PowerShell:
+
+```powershell
+Get-Content infra/postgres/migrations/2026_12_alert_events.sql -Raw | docker compose exec -T postgres psql -U cardioguard -d cardioguard
+```
+
+Скрипт додає колонки `last_triggered_at`, `trigger_count`, `max_confidence`, заповнює їх для старих рядків і створює індекс `(patient_id, last_triggered_at DESC)`. Повторний запуск безпечний.
+
 Детальніше про API-контракт – у [`docs/api/openapi.yaml`](docs/api/openapi.yaml).
