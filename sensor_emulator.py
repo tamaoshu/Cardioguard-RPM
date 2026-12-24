@@ -30,6 +30,8 @@ logger = logging.getLogger(__name__)
 FS_TARGET: Final[int] = 100
 DEFAULT_BATCH: Final[int] = 10
 DEFAULT_INTERVAL_MS: Final[int] = 100
+MITBIH_ADC_ZERO: Final[float] = 1024.0
+MITBIH_ADC_GAIN: Final[float] = 200.0  # 200 ADU/mV (MIT-BIH 11-bit ADC)
 RECONNECT_SEC: Final[float] = 2.0
 DEFAULT_CONTROL_HOST: Final[str] = "127.0.0.1"
 DEFAULT_CONTROL_PORT: Final[int] = 8001
@@ -92,16 +94,22 @@ def resolve_record_id(profile: str, record_id: int | None = None) -> int:
         )
     return PROFILE_RECORDS[profile]
 
+def adc_to_mv(signal: np.ndarray) -> np.ndarray:
+    """Convert MIT-BIH 11-bit ADC counts (zero=1024, gain=200 ADU/mV) to millivolts (mV)."""
+    arr = np.asarray(signal, dtype=np.float64)
+    return (arr - MITBIH_ADC_ZERO) / MITBIH_ADC_GAIN
+
+
 def load_raw_telemetry(raw_dir: Path, record_id: int) -> np.ndarray:
     csv_path = Path(raw_dir) / f"{record_id}.csv"
     if not csv_path.is_file():
         raise FileNotFoundError(f"Recording not found: {csv_path}")
-    signal = load_ecg_signal(csv_path)
-    signal_rs = resample_signal(signal)
+    signal_mv = adc_to_mv(load_ecg_signal(csv_path))
+    signal_rs = resample_signal(signal_mv)
     if signal_rs.size == 0:
         raise ValueError(f"Empty resampled signal for record {record_id}")
     logger.info(
-        "Loaded record %d: %d samples @ %d Hz (raw, unfiltered)",
+        "Loaded record %d: %d samples @ %d Hz (mV, unfiltered)",
         record_id,
         signal_rs.size,
         FS_TARGET,
@@ -153,6 +161,12 @@ def build_payload(
     *,
     ground_truth_label: str | None = None,
 ) -> dict[str, Any]:
+    """Build a RawIngestPacket JSON dict.
+
+    Contract: ``samples`` must be in millivolts (mV). The server does NOT
+    rescale incoming packets, and ``compute_sqi`` rejects filtered windows
+    with ``max(|x|) >= 5.0`` mV (``AMPLITUDE_CLIP = 5.0``).
+    """
     arr = np.asarray(samples, dtype=np.float64).reshape(-1)
     payload: dict[str, Any] = {
         "record_id": int(record_id),

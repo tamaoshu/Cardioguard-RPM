@@ -6,14 +6,13 @@ from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
 from uuid import UUID
 
-import numpy as np
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from app.config import Settings, get_settings
-from app.generator import _normalize_mitbih_amplitude, try_load_dataset_records
+from app.generator import try_load_dataset_records
 from app.inference_engine import CardioInferenceEngine
 from app.influx_writer import InfluxWriter
 from app.kafka_io import KafkaBridge
@@ -285,11 +284,10 @@ async def ws_telemetry_ingest(
                 await websocket.close(code=1003, reason="invalid ingest payload")
                 break
 
-            normalized = _normalize_mitbih_amplitude(np.asarray(packet.samples))
             timestamp_ms = int(float(packet.timestamp) * 1000.0)
             try:
                 await pipeline.ingest_raw_chunk(
-                    [float(x) for x in normalized.tolist()],
+                    [float(x) for x in packet.samples],
                     ground_truth_label=packet.ground_truth_label,
                     timestamp_ms=timestamp_ms,
                 )

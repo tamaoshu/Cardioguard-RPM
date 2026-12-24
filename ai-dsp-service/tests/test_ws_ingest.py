@@ -6,13 +6,13 @@ import os
 from pathlib import Path
 from uuid import UUID
 
+import numpy as np
 import pytest
 
-from app.generator import _normalize_mitbih_amplitude
 from app.inference_engine import CardioInferenceEngine
 from app.pipeline import TelemetryPipeline
 from app.dsp_pipeline import ECGRingBuffer
-from app.generator import SessionGenerator
+from app.generator import SessionGenerator, SyntheticParams, SyntheticSignalEngine
 from app.schemas import RawIngestPacket
 from app.session_manager import SessionManager
 
@@ -51,9 +51,7 @@ async def test_ingest_raw_chunk_increments_packets() -> None:
         feed_mode="external",
     )
     await pipeline.start(feed_mode="external")
-    samples = _normalize_mitbih_amplitude(
-        __import__("numpy").linspace(-1.0, 1.0, 10)
-    ).tolist()
+    samples = np.linspace(-1.0, 1.0, 10).tolist()
     await pipeline.ingest_raw_chunk(
         samples,
         ground_truth_label="normal",
@@ -92,7 +90,7 @@ async def test_ws_ingest_via_fastapi() -> None:
                 "record_id": 100,
                 "timestamp": 1732812345.12,
                 "sampling_rate": 100,
-                "samples": [float(x) for x in range(10)],
+                "samples": [0.1 * float(x) for x in range(10)],
                 "ground_truth_label": "afib",
             }
             ws.send_text(json.dumps(payload))
@@ -147,3 +145,102 @@ def test_ws_ingest_rejects_expired_and_foreign_sig() -> None:
         )
         _assert_ws_unauthorized(client, f"/ws/telemetry/{TOKEN}")
         assert app.state.sessions.get(TOKEN) is None
+
+
+def test_ws_ingest_chunked_10_vs_single_array_identical_window_and_prediction() -> None:
+    if not MODEL_PATH.is_file():
+        pytest.skip(f"ONNX model missing: {MODEL_PATH}")
+
+    os.environ["KAFKA_ENABLED"] = "false"
+    os.environ["INFLUX_ENABLED"] = "false"
+    os.environ["AUTO_START_GENERATOR"] = "false"
+    os.environ["LLM_ENABLED"] = "false"
+    os.environ["TELEMETRY_WS_SECRET"] = "cardioguard-telemetry-ws-dev-secret"
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    # Deterministic 14 s (1400 samples @ 100 Hz) ECG signal in millivolts (< 5.0 mV clip).
+    async def _generate_mv() -> list[float]:
+        engine = SyntheticSignalEngine(
+            params=SyntheticParams(bpm=75, rhythm_type="normal", noise_level=0.05),
+            seed=42,
+        )
+        chunks = [(await engine.next_batch(10)).samples for _ in range(140)]
+        return [float(x) for x in np.concatenate(chunks).tolist()]
+
+    samples_mv = asyncio.run(_generate_mv())
+    assert len(samples_mv) == 1400
+    assert max(abs(x) for x in samples_mv) < 5.0
+
+    tok_chunked = UUID("11111111-2222-3333-4444-555555555501")
+    tok_single = UUID("11111111-2222-3333-4444-555555555502")
+    ts_base = 1732812345.0
+
+    with TestClient(app) as client:
+        with client.websocket_connect(_signed_ws_path(tok_chunked)) as ws_c:
+            for i in range(0, 1400, 10):
+                ws_c.send_text(
+                    json.dumps(
+                        {
+                            "record_id": 100,
+                            "timestamp": ts_base + (i + 10) / 100.0,
+                            "sampling_rate": 100,
+                            "samples": samples_mv[i : i + 10],
+                            "ground_truth_label": "normal",
+                        }
+                    )
+                )
+            # Wait briefly for all 140 async frames to be processed before closing.
+            import time
+
+            for _ in range(50):
+                p = app.state.sessions.get(tok_chunked)
+                if p is not None and p.packets_published >= 140:
+                    break
+                time.sleep(0.05)
+
+        with client.websocket_connect(_signed_ws_path(tok_single)) as ws_s:
+            ws_s.send_text(
+                json.dumps(
+                    {
+                        "record_id": 100,
+                        "timestamp": ts_base + 14.0,
+                        "sampling_rate": 100,
+                        "samples": samples_mv,
+                        "ground_truth_label": "normal",
+                    }
+                )
+            )
+            import time
+
+            for _ in range(50):
+                p = app.state.sessions.get(tok_single)
+                if p is not None and p.packets_published >= 1:
+                    break
+                time.sleep(0.05)
+
+        sessions: SessionManager = app.state.sessions
+        p_chunked = sessions.get(tok_chunked)
+        p_single = sessions.get(tok_single)
+        assert p_chunked is not None and p_single is not None
+        assert p_chunked.packets_published == 140
+        assert p_single.packets_published == 1
+
+        wr_chunked = asyncio.run(p_chunked.buffer.get_window_result())
+        wr_single = asyncio.run(p_single.buffer.get_window_result())
+        assert np.allclose(wr_chunked.filtered_window, wr_single.filtered_window, atol=1e-6)
+        assert np.allclose(wr_chunked.tensor, wr_single.tensor, atol=1e-6)
+        assert wr_chunked.sqi == pytest.approx(wr_single.sqi, abs=1e-6)
+        assert wr_chunked.sqi > 0.45
+
+        an_c = p_chunked.last_analysis["analysis"]
+        an_s = p_single.last_analysis["analysis"]
+        assert an_c["window_ready"] is True
+        assert an_s["window_ready"] is True
+        assert an_c["predicted_class"] == an_s["predicted_class"]
+        for cls_key in ("NORMAL", "ARRHYTHMIA", "NOISE"):
+            assert an_c["probabilities"][cls_key] == pytest.approx(
+                an_s["probabilities"][cls_key], abs=1e-6
+            )

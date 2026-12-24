@@ -664,7 +664,11 @@ paths:
       summary: WebSocket ingest сирого ECG
       description: |
         Не REST. Після upgrade клієнт надсилає текстові JSON-фрейми
-        схеми `RawIngestPacket`. Закриття: `1013` (capacity), `1003` (invalid),
+        схеми `RawIngestPacket`. Відліки `samples` передаються у мілівольтах (мВ);
+        сервер не масштабує вхідні пакети, а `compute_sqi` відкидає вікна з
+        амплітудою `>= 5.0 мВ` після смугового фільтра (`SQI = 0.0`, `UNRELIABLE_NOISE`).
+        Для записів MIT-BIH (11-бітний АЦП) конвертація виконується на датчику:
+        `(adc - 1024) / 200`. Закриття: `1013` (capacity), `1003` (invalid),
         `1001` (перемикання на internal generator).
       security: []
       responses:
@@ -1272,6 +1276,10 @@ components:
         samples:
           type: array
           minItems: 1
+          description: |
+            Відліки ЕКГ у мілівольтах (мВ). Сервер не масштабує вхідні пакети;
+            `compute_sqi` відкидає вікна з `max(|x|) >= 5.0` мВ після смугового фільтра.
+            Для 11-бітного АЦП MIT-BIH: `(adc - 1024) / 200`.
           items:
             type: number
         ground_truth_label:

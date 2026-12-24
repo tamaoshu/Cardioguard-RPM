@@ -81,7 +81,13 @@ class RawIngestPacket(BaseModel):
     record_id: int = 0
     timestamp: float = Field(description="Unix time у секундах")
     sampling_rate: int = Field(default=100, ge=1)
-    samples: list[float] = Field(min_length=1)
+    samples: list[float] = Field(
+        min_length=1,
+        description=(
+            "Відліки ЕКГ у мілівольтах (мВ). Сервер не масштабує вхідні пакети; "
+            "compute_sqi відкидає вікна з амплітудою >= 5.0 мВ після смугового фільтра."
+        ),
+    )
     ground_truth_label: str | None = None
 
     @field_validator("samples")
