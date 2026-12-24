@@ -41,6 +41,8 @@ MILD_NOISE_SNR_LEVELS_DB: Final[tuple[int, ...]] = (6, 12)
 MILD_NOISE_FRACTION_OF_NORMAL: Final[float] = 0.15
 SEED: Final[int] = 42
 NO_NOISE_START: Final[int] = -1
+LABEL_REF_F_HIGH: Final[float] = 8.0
+SNR_REF_F_HIGH: Final[float] = 40.0
 
 AFDB_NORMAL_RHYTHMS: Final[frozenset[str]] = frozenset({"(N", "(N)", "N"})
 AFDB_AFIB_RHYTHMS: Final[frozenset[str]] = frozenset(
@@ -267,11 +269,29 @@ def mix_noise_onto_normal_windows(
     snr_levels: tuple[int, ...] = MIX_SNR_LEVELS_DB,
     seed: int = SEED,
     label: int = pp.LABEL_NOISE,
+    clean_target: np.ndarray | None = None,
+    clean_ref: np.ndarray | None = None,
+    tracks_target: dict[str, np.ndarray] | None = None,
+    tracks_ref: dict[str, np.ndarray] | None = None,
 ) -> WindowSet:
     normal_idx = np.flatnonzero(clean_set.y == pp.LABEL_NORMAL)
     if normal_idx.size == 0:
         logger.warning("No Normal windows available for noise mixing")
         return _empty_window_set()
+
+    filtered_mix = (
+        clean_target is not None
+        and clean_ref is not None
+        and tracks_target is not None
+        and tracks_ref is not None
+    )
+    if any(
+        x is not None for x in (clean_target, clean_ref, tracks_target, tracks_ref)
+    ) and not filtered_mix:
+        raise ValueError(
+            "Provide all of clean_target, clean_ref, tracks_target, tracks_ref "
+            "or none of them"
+        )
 
     rng = np.random.default_rng(seed)
     n_mix = max(1, int(round(fraction * normal_idx.size)))
@@ -287,15 +307,38 @@ def mix_noise_onto_normal_windows(
 
     for idx in chosen:
         row = int(idx)
-        clean = np.asarray(clean_set.X[row], dtype=np.float64)
+        win_len = int(clean_set.X[row].shape[0])
         noise, noise_name, noise_start = _sample_noise_segment(
-            tracks, clean.shape[0], rng, split_name=split_name
+            tracks, win_len, rng, split_name=split_name
         )
         snr = int(rng.choice(snr_levels))
-        rms_s = _rms(clean)
-        rms_n = _rms(noise)
-        alpha = rms_s / (rms_n * (10.0 ** (snr / 20.0)))
-        noisy = clean + alpha * noise
+        if filtered_mix:
+            assert (
+                clean_target is not None
+                and clean_ref is not None
+                and tracks_target is not None
+                and tracks_ref is not None
+            )
+            sig_target = np.asarray(clean_target[row], dtype=np.float64)
+            sig_ref = np.asarray(clean_ref[row], dtype=np.float64)
+            noise_target = np.asarray(
+                tracks_target[noise_name][noise_start : noise_start + win_len],
+                dtype=np.float64,
+            )
+            noise_ref = np.asarray(
+                tracks_ref[noise_name][noise_start : noise_start + win_len],
+                dtype=np.float64,
+            )
+            rms_s = _rms(sig_ref)
+            rms_n = _rms(noise_ref)
+            alpha = rms_s / (rms_n * (10.0 ** (snr / 20.0)))
+            noisy = sig_target + alpha * noise_target
+        else:
+            clean = np.asarray(clean_set.X[row], dtype=np.float64)
+            rms_s = _rms(clean)
+            rms_n = _rms(noise)
+            alpha = rms_s / (rms_n * (10.0 ** (snr / 20.0)))
+            noisy = clean + alpha * noise
         noisy = pp.zscore_normalize(noisy, eps=pp.ZSCORE_EPS).astype(np.float32)
         windows.append(noisy)
         labels.append(int(label))
@@ -347,6 +390,8 @@ def _filter_burn_in(signal_100hz: np.ndarray, sos: np.ndarray) -> np.ndarray:
 def _segment_forced_label(
     signal: np.ndarray,
     label: int,
+    *,
+    label_signal: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     n = signal.shape[0]
     if n < pp.WINDOW_SAMPLES:
@@ -360,7 +405,12 @@ def _segment_forced_label(
     labels: list[int] = []
     for start in starts:
         window = signal[int(start) : int(start) + pp.WINDOW_SAMPLES]
-        if pp.is_invalid_amplitude(window) and label != pp.LABEL_NOISE:
+        amp_window = (
+            label_signal[int(start) : int(start) + pp.WINDOW_SAMPLES]
+            if label_signal is not None
+            else window
+        )
+        if pp.is_invalid_amplitude(amp_window) and label != pp.LABEL_NOISE:
             assigned = pp.LABEL_NOISE
         else:
             assigned = label
@@ -406,7 +456,11 @@ def process_mitbih_subset(
     record_ids: set[int],
     sos: np.ndarray,
     split_name: str,
-) -> WindowSet:
+    *,
+    label_sos: np.ndarray | None = None,
+    ref_sos: np.ndarray | None = None,
+    return_unnormalized: bool = False,
+) -> WindowSet | tuple[WindowSet, np.ndarray, np.ndarray]:
     available = pp.discover_record_ids(raw_dir)
     selected = sorted(set(available) & record_ids - pp.PACEMAKER_RECORDS)
     missing = sorted(record_ids - set(available))
@@ -417,11 +471,25 @@ def process_mitbih_subset(
     rid_parts: list[np.ndarray] = []
     start_parts: list[np.ndarray] = []
     fs_parts: list[np.ndarray] = []
+    target_raw_parts: list[np.ndarray] = []
+    ref_raw_parts: list[np.ndarray] = []
     for rid in selected:
-        result = pp.process_record(rid, raw_dir, sos=sos, return_metadata=True)
+        result = pp.process_record(
+            rid,
+            raw_dir,
+            sos=sos,
+            label_sos=label_sos,
+            ref_sos=ref_sos,
+            return_metadata=True,
+            return_unnormalized=return_unnormalized,
+        )
         if result is None:
             continue
-        X_rec, y_rec, starts_rec, fs_rec = result
+        if return_unnormalized:
+            X_rec, y_rec, starts_rec, fs_rec, target_raw, ref_raw = result  # type: ignore[misc]
+        else:
+            X_rec, y_rec, starts_rec, fs_rec = result  # type: ignore[misc]
+            target_raw = ref_raw = None
         if X_rec.shape[0] == 0:
             continue
         X_parts.append(X_rec)
@@ -429,6 +497,10 @@ def process_mitbih_subset(
         rid_parts.append(np.full(y_rec.shape[0], rid, dtype=np.int32))
         start_parts.append(starts_rec)
         fs_parts.append(fs_rec)
+        if return_unnormalized:
+            assert target_raw is not None and ref_raw is not None
+            target_raw_parts.append(target_raw)
+            ref_raw_parts.append(ref_raw)
         logger.info(
             "MIT-BIH %d [%s]: %d windows",
             rid,
@@ -437,19 +509,28 @@ def process_mitbih_subset(
         )
     if not X_parts:
         raise RuntimeError(f"No MIT-BIH windows for split={split_name}")
-    return _window_set(
+    ws = _window_set(
         np.concatenate(X_parts, axis=0),
         np.concatenate(y_parts, axis=0),
         np.concatenate(rid_parts, axis=0),
         np.concatenate(start_parts, axis=0),
         np.concatenate(fs_parts, axis=0),
     )
+    if return_unnormalized:
+        return (
+            ws,
+            np.concatenate(target_raw_parts, axis=0),
+            np.concatenate(ref_raw_parts, axis=0),
+        )
+    return ws
 
 def process_nstdb(
     nstdb_dir: Path,
     sos: np.ndarray,
     train_names: set[str],
     test_names: set[str],
+    *,
+    label_sos: np.ndarray | None = None,
 ) -> tuple[WindowSet, WindowSet]:
     import wfdb
 
@@ -485,8 +566,13 @@ def process_nstdb(
             fs = int(record.fs) if record.fs else NSTDB_FS
             signal_100 = _resample_to_100(sig, fs)
             filtered = _filter_burn_in(signal_100, sos)
+            label_filtered = (
+                _filter_burn_in(signal_100, label_sos)
+                if label_sos is not None
+                else None
+            )
             X_rec, y_rec, starts_100 = _segment_forced_label(
-                filtered, pp.LABEL_NOISE
+                filtered, pp.LABEL_NOISE, label_signal=label_filtered
             )
         except Exception as exc:  # noqa: BLE001
             logger.error("NSTDB %s failed: %s", name, exc)
@@ -583,6 +669,8 @@ def process_afdb(
     sos: np.ndarray,
     train_names: set[str],
     test_names: set[str],
+    *,
+    label_sos: np.ndarray | None = None,
 ) -> tuple[WindowSet, WindowSet]:
     import wfdb
 
@@ -644,13 +732,21 @@ def process_afdb(
             )
 
             filtered_full = sosfiltfilt(sos, signal_100).astype(np.float64)
+            label_full = (
+                sosfiltfilt(label_sos, signal_100).astype(np.float64)
+                if label_sos is not None
+                else None
+            )
             if filtered_full.shape[0] <= pp.BURN_IN_SAMPLES + pp.WINDOW_SAMPLES:
                 logger.warning("AFDB %s too short after burn-in", name)
                 continue
             filtered = filtered_full[pp.BURN_IN_SAMPLES :]
+            label_trimmed = (
+                label_full[pp.BURN_IN_SAMPLES :] if label_full is not None else None
+            )
             sample_labels = sample_labels[pp.BURN_IN_SAMPLES :]
             X_rec, y_rec, starts_100 = pp.segment_and_label_with_starts(
-                filtered, sample_labels
+                filtered, sample_labels, label_signal=label_trimmed
             )
         except Exception as exc:  # noqa: BLE001
             logger.error("AFDB %s failed: %s", name, exc)
@@ -770,6 +866,8 @@ def build_extended_datasets(
     split_config: Path,
     train_out: Path,
     test_out: Path,
+    *,
+    f_high: float = pp.F_HIGH,
 ) -> None:
     split = load_split_config(split_config)
     train_records = split["train"]
@@ -777,22 +875,40 @@ def build_extended_datasets(
     assert isinstance(train_records, dict)
     assert isinstance(test_records, dict)
 
+    logger.info(
+        "Building extended datasets with f_high=%.2f Hz (label_ref=%.2f Hz, snr_ref=%.2f Hz)",
+        f_high,
+        LABEL_REF_F_HIGH,
+        SNR_REF_F_HIGH,
+    )
     sos = design_bandpass_sos(
-        fs=pp.FS_TARGET, order=pp.FILTER_ORDER, f_low=pp.F_LOW, f_high=pp.F_HIGH
+        fs=pp.FS_TARGET, order=pp.FILTER_ORDER, f_low=pp.F_LOW, f_high=f_high
+    )
+    label_sos = design_bandpass_sos(
+        fs=pp.FS_TARGET, order=pp.FILTER_ORDER, f_low=pp.F_LOW, f_high=LABEL_REF_F_HIGH
+    )
+    ref_sos = design_bandpass_sos(
+        fs=pp.FS_TARGET, order=pp.FILTER_ORDER, f_low=pp.F_LOW, f_high=SNR_REF_F_HIGH
     )
 
     logger.info("=== MIT-BIH split_v2 ===")
-    mit_train = process_mitbih_subset(
+    mit_train, mit_train_target, mit_train_ref = process_mitbih_subset(  # type: ignore[misc]
         raw_dir,
         {int(x) for x in train_records["MIT-BIH"]},
         sos,
         "train",
+        label_sos=label_sos,
+        ref_sos=ref_sos,
+        return_unnormalized=True,
     )
-    mit_test = process_mitbih_subset(
+    mit_test, mit_test_target, mit_test_ref = process_mitbih_subset(  # type: ignore[misc]
         raw_dir,
         {int(x) for x in test_records["MIT-BIH"]},
         sos,
         "test",
+        label_sos=label_sos,
+        ref_sos=ref_sos,
+        return_unnormalized=True,
     )
 
     logger.info("=== NSTDB ECG records ===")
@@ -801,21 +917,38 @@ def build_extended_datasets(
         sos,
         train_records["NSTDB"],
         test_records["NSTDB"],
+        label_sos=label_sos,
     )
 
-    logger.info("=== NSTDB noise tracks (bw/em/ma) mix ===")
+    logger.info("=== NSTDB noise tracks (bw/em/ma) mix (band-matched, SNR ref 0.5-40 Hz) ===")
     tracks = load_nstdb_noise_tracks(nstdb_dir)
+    tracks_target = {
+        name: sosfiltfilt(sos, track).astype(np.float64)
+        for name, track in tracks.items()
+    }
+    tracks_ref = {
+        name: sosfiltfilt(ref_sos, track).astype(np.float64)
+        for name, track in tracks.items()
+    }
     mix_train = mix_noise_onto_normal_windows(
         mit_train,
         tracks,
         split_name="train",
         seed=SEED,
+        clean_target=mit_train_target,
+        clean_ref=mit_train_ref,
+        tracks_target=tracks_target,
+        tracks_ref=tracks_ref,
     )
     mix_test = mix_noise_onto_normal_windows(
         mit_test,
         tracks,
         split_name="test",
         seed=SEED + 1,
+        clean_target=mit_test_target,
+        clean_ref=mit_test_ref,
+        tracks_target=tracks_target,
+        tracks_ref=tracks_ref,
     )
 
     logger.info("=== NSTDB mild-noise Normal windows (kept as Normal) ===")
@@ -827,6 +960,10 @@ def build_extended_datasets(
         snr_levels=MILD_NOISE_SNR_LEVELS_DB,
         seed=SEED + 10,
         label=pp.LABEL_NORMAL,
+        clean_target=mit_train_target,
+        clean_ref=mit_train_ref,
+        tracks_target=tracks_target,
+        tracks_ref=tracks_ref,
     )
     mild_test = mix_noise_onto_normal_windows(
         mit_test,
@@ -836,6 +973,10 @@ def build_extended_datasets(
         snr_levels=MILD_NOISE_SNR_LEVELS_DB,
         seed=SEED + 11,
         label=pp.LABEL_NORMAL,
+        clean_target=mit_test_target,
+        clean_ref=mit_test_ref,
+        tracks_target=tracks_target,
+        tracks_ref=tracks_ref,
     )
 
     logger.info("=== AFDB ===")
@@ -844,6 +985,7 @@ def build_extended_datasets(
         sos,
         train_records["AFDB"],
         test_records["AFDB"],
+        label_sos=label_sos,
     )
 
     train = _merge([mit_train, nst_train, af_train, mix_train, mild_train])
@@ -868,6 +1010,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--split-config", type=Path, default=DEFAULT_SPLIT_CONFIG)
     parser.add_argument("--train-out", type=Path, default=DEFAULT_TRAIN_OUT)
     parser.add_argument("--test-out", type=Path, default=DEFAULT_TEST_OUT)
+    parser.add_argument(
+        "--f-high",
+        type=float,
+        default=pp.F_HIGH,
+        help=f"Upper bandpass cutoff frequency in Hz (default: {pp.F_HIGH})",
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     return parser.parse_args(argv)
 
@@ -885,6 +1033,7 @@ def main(argv: list[str] | None = None) -> None:
         split_config=args.split_config,
         train_out=args.train_out,
         test_out=args.test_out,
+        f_high=args.f_high,
     )
 
 if __name__ == "__main__":

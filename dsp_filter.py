@@ -87,14 +87,16 @@ def process_window(
     window: np.ndarray,
     sos: np.ndarray | None = None,
     fs: float = FS,
+    f_high: float = F_HIGH,
 ) -> np.ndarray:
-    filtered = bandpass_filter(window, fs=fs, sos=sos)
+    filtered = bandpass_filter(window, fs=fs, f_high=f_high, sos=sos)
     normalized = zscore_normalize(filtered)
     return normalized.astype(np.float32)
 
 def filter_npz_dataset(
     input_path: str | Path,
     output_path: str | Path,
+    f_high: float = F_HIGH,
 ) -> Path:
     in_path = Path(input_path)
     out_path = Path(output_path)
@@ -120,13 +122,13 @@ def filter_npz_dataset(
             f"record_ids={record_ids.shape[0]}"
         )
 
-    sos = design_bandpass_sos()
+    sos = design_bandpass_sos(f_high=f_high)
     X_out = np.empty_like(X, dtype=np.float32)
     n_failed = 0
 
     for i in range(X.shape[0]):
         try:
-            X_out[i] = process_window(X[i], sos=sos, fs=FS)
+            X_out[i] = process_window(X[i], sos=sos, fs=FS, f_high=f_high)
         except ValueError as exc:
             n_failed += 1
             logger.warning("Window %d failed (%s); writing zeros", i, exc)
@@ -207,6 +209,7 @@ def generate_continuous_verification_plot(
     start_idx: int = 5000,
     end_idx: int = 6000,
     fs: float = FS,
+    f_high: float = F_HIGH,
     save_path: str | Path = "reports/dsp_filter_comparison.png",
 ) -> Path:
     from preprocess_data import load_ecg_signal, resample_signal
@@ -219,7 +222,7 @@ def generate_continuous_verification_plot(
         raise FileNotFoundError(f"Missing recording: {csv_path}")
 
     signal_rs = resample_signal(load_ecg_signal(csv_path))
-    sos = design_bandpass_sos(fs=fs, order=ORDER, f_low=F_LOW, f_high=F_HIGH)
+    sos = design_bandpass_sos(fs=fs, order=ORDER, f_low=F_LOW, f_high=f_high)
     signal_filt = sosfiltfilt(sos, signal_rs).astype(np.float64)
 
     if signal_filt.shape[0] <= BURN_IN_SAMPLES:
@@ -324,6 +327,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--f-high",
+        type=float,
+        default=F_HIGH,
+        help=f"Upper bandpass cutoff frequency in Hz (default: {F_HIGH})",
+    )
+    parser.add_argument(
         "--skip-npz",
         action="store_true",
         help="Only generate the plot; do not run filter_npz_dataset",
@@ -344,10 +353,10 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     if args.plot:
-        generate_continuous_verification_plot(raw_dir=args.raw_dir)
+        generate_continuous_verification_plot(raw_dir=args.raw_dir, f_high=args.f_high)
 
     if not args.skip_npz:
-        filter_npz_dataset(args.input, args.output)
+        filter_npz_dataset(args.input, args.output, f_high=args.f_high)
 
 if __name__ == "__main__":
     main()

@@ -392,6 +392,8 @@ def label_window(sample_labels: np.ndarray) -> int | None:
 def segment_and_label_with_starts(
     signal: np.ndarray,
     sample_labels: np.ndarray,
+    *,
+    label_signal: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     if signal.ndim != 1 or sample_labels.ndim != 1:
         raise ValueError("signal and sample_labels must be 1-D")
@@ -399,6 +401,11 @@ def segment_and_label_with_starts(
         raise ValueError(
             f"Length mismatch: signal={signal.shape[0]}, labels={sample_labels.shape[0]}"
         )
+    if label_signal is not None:
+        if label_signal.ndim != 1 or label_signal.shape[0] != signal.shape[0]:
+            raise ValueError(
+                f"Length mismatch: label_signal={label_signal.shape}, signal={signal.shape}"
+            )
 
     n_samples = signal.shape[0]
     if n_samples < WINDOW_SAMPLES:
@@ -422,7 +429,8 @@ def segment_and_label_with_starts(
     for start in starts:
         end = int(start) + WINDOW_SAMPLES
         window = signal[start:end]
-        if is_invalid_amplitude(window):
+        amp_window = label_signal[start:end] if label_signal is not None else window
+        if is_invalid_amplitude(amp_window):
             label: int | None = LABEL_NOISE
         else:
             label = label_window(sample_labels[start:end])
@@ -466,8 +474,17 @@ def process_record(
     raw_dir: Path,
     sos: np.ndarray | None = None,
     *,
+    f_high: float = F_HIGH,
+    label_sos: np.ndarray | None = None,
+    ref_sos: np.ndarray | None = None,
     return_metadata: bool = False,
-) -> tuple[np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    return_unnormalized: bool = False,
+) -> (
+    tuple[np.ndarray, np.ndarray]
+    | tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
+    | tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
+    | None
+):
     csv_path = raw_dir / f"{record_id}.csv"
     ann_path = raw_dir / f"{record_id}annotations.txt"
 
@@ -502,10 +519,20 @@ def process_record(
             sos
             if sos is not None
             else design_bandpass_sos(
-                fs=FS_TARGET, order=FILTER_ORDER, f_low=F_LOW, f_high=F_HIGH
+                fs=FS_TARGET, order=FILTER_ORDER, f_low=F_LOW, f_high=f_high
             )
         )
         signal_filtered = sosfiltfilt(coeffs, signal_rs).astype(np.float64)
+        label_filtered = (
+            sosfiltfilt(label_sos, signal_rs).astype(np.float64)
+            if label_sos is not None
+            else None
+        )
+        ref_filtered = (
+            sosfiltfilt(ref_sos, signal_rs).astype(np.float64)
+            if (return_unnormalized and ref_sos is not None)
+            else None
+        )
 
         if signal_filtered.shape[0] <= BURN_IN_SAMPLES + WINDOW_SAMPLES:
             logger.warning(
@@ -515,16 +542,38 @@ def process_record(
             )
             return None
 
-        signal_rs = signal_filtered[BURN_IN_SAMPLES:]
+        signal_trimmed = signal_filtered[BURN_IN_SAMPLES:]
+        label_trimmed = (
+            label_filtered[BURN_IN_SAMPLES:] if label_filtered is not None else None
+        )
+        ref_trimmed = (
+            ref_filtered[BURN_IN_SAMPLES:] if ref_filtered is not None else None
+        )
         sample_labels = sample_labels[BURN_IN_SAMPLES:]
-        X, y, starts_100 = segment_and_label_with_starts(signal_rs, sample_labels)
-        if not return_metadata:
+        X, y, starts_100 = segment_and_label_with_starts(
+            signal_trimmed, sample_labels, label_signal=label_trimmed
+        )
+        if not return_metadata and not return_unnormalized:
             return X, y
         starts_orig = np.rint(
             (starts_100 + BURN_IN_SAMPLES) * FS_ORIG / FS_TARGET
         ).astype(np.int64)
         fs = np.full(y.shape[0], FS_ORIG, dtype=np.int32)
-        return X, y, starts_orig, fs
+        if not return_unnormalized:
+            return X, y, starts_orig, fs
+        if starts_100.size == 0:
+            empty_raw = np.empty((0, WINDOW_SAMPLES), dtype=np.float64)
+            return X, y, starts_orig, fs, empty_raw, empty_raw
+        target_raw = np.stack(
+            [signal_trimmed[int(s) : int(s) + WINDOW_SAMPLES] for s in starts_100],
+            axis=0,
+        )
+        ref_source = ref_trimmed if ref_trimmed is not None else signal_trimmed
+        ref_raw = np.stack(
+            [ref_source[int(s) : int(s) + WINDOW_SAMPLES] for s in starts_100],
+            axis=0,
+        )
+        return X, y, starts_orig, fs, target_raw, ref_raw
     except (ValueError, RuntimeError) as exc:
         logger.error("Failed to process record %d: %s", record_id, exc)
         return None
@@ -550,6 +599,7 @@ def build_dataset(
     raw_dir: Path,
     out_path: Path,
     subset: str = "all",
+    f_high: float = F_HIGH,
 ) -> Path:
     raw_dir = Path(raw_dir)
     out_path = Path(out_path)
@@ -562,9 +612,17 @@ def build_dataset(
     if not record_ids:
         raise RuntimeError(f"No records selected for subset={subset!r}")
 
-    logger.info("Processing %d records for subset=%r", len(record_ids), subset)
+    logger.info(
+        "Processing %d records for subset=%r (f_high=%.2f Hz)",
+        len(record_ids),
+        subset,
+        f_high,
+    )
 
     sos = design_bandpass_sos(
+        fs=FS_TARGET, order=FILTER_ORDER, f_low=F_LOW, f_high=f_high
+    )
+    label_sos = design_bandpass_sos(
         fs=FS_TARGET, order=FILTER_ORDER, f_low=F_LOW, f_high=F_HIGH
     )
 
@@ -573,7 +631,7 @@ def build_dataset(
     rid_parts: list[np.ndarray] = []
 
     for rid in record_ids:
-        result = process_record(rid, raw_dir, sos=sos)
+        result = process_record(rid, raw_dir, sos=sos, label_sos=label_sos)
         if result is None:
             continue
         X_rec, y_rec = result
@@ -633,6 +691,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Patient subset preset (default: all)",
     )
     parser.add_argument(
+        "--f-high",
+        type=float,
+        default=F_HIGH,
+        help=f"Upper bandpass cutoff frequency in Hz (default: {F_HIGH})",
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -646,7 +710,12 @@ def main(argv: list[str] | None = None) -> None:
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(levelname)s %(name)s: %(message)s",
     )
-    build_dataset(raw_dir=args.raw_dir, out_path=args.out, subset=args.subset)
+    build_dataset(
+        raw_dir=args.raw_dir,
+        out_path=args.out,
+        subset=args.subset,
+        f_high=args.f_high,
+    )
 
 if __name__ == "__main__":
     main()
