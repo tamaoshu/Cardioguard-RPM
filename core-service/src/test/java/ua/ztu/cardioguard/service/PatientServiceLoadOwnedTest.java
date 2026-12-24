@@ -38,7 +38,8 @@ class PatientServiceLoadOwnedTest {
                 mock(ua.ztu.cardioguard.repository.ClinicalAlertRepository.class),
                 mock(ua.ztu.cardioguard.repository.ClinicalReportRepository.class),
                 userRepository,
-                piiCryptoService
+                piiCryptoService,
+                TestFixtures.properties()
         );
 
         doctorA = TestFixtures.user(UUID.randomUUID(), "a@test.local", Role.ROLE_DOCTOR);

@@ -66,7 +66,9 @@ public class SessionMetricsAggregator {
                 .findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(patientId, since);
         int arrhythmia = 0;
         int noise = 0;
+        int triggerSum = 0;
         for (ClinicalAlert alert : alerts) {
+            triggerSum += Math.max(1, alert.getTriggerCount());
             String cls = alert.getDetectedClass() == null
                     ? ""
                     : alert.getDetectedClass().toUpperCase(Locale.ROOT);
@@ -79,15 +81,21 @@ public class SessionMetricsAggregator {
         target.putIfAbsent("arrhythmia_episode_count", arrhythmia);
         target.putIfAbsent("noise_episode_count", noise);
         target.put("persisted_alert_count", alerts.size());
+        target.put("persisted_alert_trigger_count", triggerSum);
     }
 
     private Map<String, Object> aggregateFromAlerts(UUID patientId, OffsetDateTime since, int minutes) {
         List<ClinicalAlert> alerts = clinicalAlertRepository
                 .findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(patientId, since);
         Map<String, Object> out = new LinkedHashMap<>();
+        int triggerSum = 0;
+        for (ClinicalAlert alert : alerts) {
+            triggerSum += Math.max(1, alert.getTriggerCount());
+        }
         out.put("session_duration_min", minutes);
         out.put("window_count", alerts.size());
         out.put("persisted_alert_count", alerts.size());
+        out.put("persisted_alert_trigger_count", triggerSum);
 
         if (alerts.isEmpty()) {
             out.put("hr_bpm_mean", 0.0);

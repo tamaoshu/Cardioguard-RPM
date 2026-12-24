@@ -38,8 +38,10 @@ cardioguard:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080}
   alert:
     pre-alert-floor: 0.35
-    consecutive-windows: 2
+    consecutive-windows: ${ALERT_CONSECUTIVE_WINDOWS:2}
     sqi-min: 0.45
+    event-merge-gap-seconds: ${ALERT_EVENT_MERGE_GAP_SECONDS:60}
+    default-threshold: ${ALERT_DEFAULT_THRESHOLD:0.70}
   seed:
     enabled: ${SEED_DEMO_DATA:true}
     doctor-email: doctor@cardioguard.local

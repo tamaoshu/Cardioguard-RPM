@@ -52,6 +52,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         User doctor = userRepository.findByEmailIgnoreCase(properties.seed().doctorEmail())
                 .orElseGet(this::createDoctor);
 
+        double defaultThreshold = properties.alert().defaultThreshold();
         seedPatientIfMissing(
                 doctor,
                 properties.seed().patientFullName(),
@@ -59,7 +60,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 "Demo history: sinus rhythm baseline",
                 1978,
                 "M",
-                0.70
+                defaultThreshold
         );
 
         List<CardioguardProperties.SeedPatient> extras = properties.seed().extraPatients();
@@ -77,7 +78,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                                 : "Demo history",
                         extra.birthYear() != null ? extra.birthYear() : 1980,
                         extra.biologicalSex() != null ? extra.biologicalSex() : "U",
-                        extra.alertThreshold() != null ? extra.alertThreshold() : 0.70
+                        extra.alertThreshold() != null ? extra.alertThreshold() : defaultThreshold
                 );
             }
         }

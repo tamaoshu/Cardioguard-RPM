@@ -1,8 +1,11 @@
 package ua.ztu.cardioguard.service;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -77,13 +80,15 @@ public class AlertService {
     @Auditable(action = "ACK_ALERT", targetParam = "alertId")
     public AlertResponse acknowledge(UUID patientId, UUID alertId, UserPrincipal principal) {
         PatientProfile patient = patientService.loadOwned(patientId, principal);
-        ClinicalAlert alert = clinicalAlertRepository.findByIdAndPatientId(alertId, patient.getId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Alert not found"));
         User user = userRepository.findById(principal.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
-        alert.setAcknowledged(true);
-        alert.setAcknowledgedBy(user);
-        return toResponse(clinicalAlertRepository.save(alert));
+        int updated = clinicalAlertRepository.markAcknowledged(alertId, patient.getId(), user);
+        if (updated == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Alert not found");
+        }
+        ClinicalAlert alert = clinicalAlertRepository.findByIdAndPatientId(alertId, patient.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Alert not found"));
+        return toResponse(alert);
     }
 
     @Transactional
@@ -118,26 +123,58 @@ public class AlertService {
         if ("CRITICAL".equals(risk)) {
             int streak = counter.incrementAndGet();
             if (streak >= properties.alert().consecutiveWindows()) {
-                ClinicalAlert alert = new ClinicalAlert();
-                alert.setPatient(patient);
-                alert.setDetectedClass(analysis.predictedClass() != null
-                        ? analysis.predictedClass() : "ARRHYTHMIA");
-                alert.setConfidence(pArrhythmia);
-                alert.setHrBpm(analysis.hrBpm());
-                alert.setSdnnMs(analysis.sdnnMs());
-                alert.setRmssdMs(analysis.rmssdMs());
-                alert.setSqiScore(analysis.sqi());
-                alert.setAcknowledged(false);
-                alert.setCreatedAt(OffsetDateTime.now(ZoneOffset.UTC));
-                ClinicalAlert saved = clinicalAlertRepository.save(alert);
-                alertEventProducer.publish(saved, message.telemetryToken());
-                telemetryWsService.publishAlert(toResponse(saved), message.telemetryToken());
+                OffsetDateTime eventTime = resolveEventTime(message.timestampMs());
+                String detectedClass = analysis.predictedClass() != null
+                        ? analysis.predictedClass() : "ARRHYTHMIA";
+                long mergeGapMs = properties.alert().eventMergeGapSeconds() * 1000L;
+
+                Optional<ClinicalAlert> latestOpt = clinicalAlertRepository
+                        .findTopByPatientIdOrderByLastTriggeredAtDesc(patient.getId());
+                if (latestOpt.isPresent() && canMerge(latestOpt.get(), eventTime, mergeGapMs)) {
+                    UUID existingId = latestOpt.get().getId();
+                    clinicalAlertRepository.recordRepeatTrigger(
+                            existingId,
+                            eventTime,
+                            pArrhythmia,
+                            analysis.hrBpm(),
+                            analysis.sdnnMs(),
+                            analysis.rmssdMs(),
+                            analysis.sqi(),
+                            detectedClass
+                    );
+                    ClinicalAlert updated = clinicalAlertRepository.findById(existingId)
+                            .orElse(latestOpt.get());
+                    telemetryWsService.publishAlert(toResponse(updated), message.telemetryToken());
+                    log.info(
+                            "Alert event updated id={} triggers={} token={}",
+                            updated.getId(),
+                            updated.getTriggerCount(),
+                            message.telemetryToken()
+                    );
+                } else {
+                    ClinicalAlert alert = new ClinicalAlert();
+                    alert.setPatient(patient);
+                    alert.setDetectedClass(detectedClass);
+                    alert.setConfidence(pArrhythmia);
+                    alert.setMaxConfidence(pArrhythmia);
+                    alert.setHrBpm(analysis.hrBpm());
+                    alert.setSdnnMs(analysis.sdnnMs());
+                    alert.setRmssdMs(analysis.rmssdMs());
+                    alert.setSqiScore(analysis.sqi());
+                    alert.setAcknowledged(false);
+                    alert.setCreatedAt(eventTime);
+                    alert.setLastTriggeredAt(eventTime);
+                    alert.setTriggerCount(1);
+                    ClinicalAlert saved = clinicalAlertRepository.save(alert);
+                    alertEventProducer.publish(saved, message.telemetryToken());
+                    telemetryWsService.publishAlert(toResponse(saved), message.telemetryToken());
+                    log.info(
+                            "Critical alert event persisted id={} token={}",
+                            saved.getId(),
+                            message.telemetryToken()
+                    );
+                }
                 counter.set(0);
-                log.info(
-                        "Critical alert persisted id={} token={}",
-                        saved.getId(),
-                        message.telemetryToken()
-                );
             }
         } else {
             counter.set(0);
@@ -172,7 +209,30 @@ public class AlertService {
         return analysis.probabilities().getOrDefault(key, 0.0);
     }
 
+    private static OffsetDateTime resolveEventTime(long timestampMs) {
+        if (timestampMs > 0L) {
+            return Instant.ofEpochMilli(timestampMs).atOffset(ZoneOffset.UTC);
+        }
+        return OffsetDateTime.now(ZoneOffset.UTC);
+    }
+
+    private static boolean canMerge(ClinicalAlert latest, OffsetDateTime eventTime, long mergeGapMs) {
+        OffsetDateTime lastTriggered = latest.getLastTriggeredAt() != null
+                ? latest.getLastTriggeredAt()
+                : latest.getCreatedAt();
+        if (lastTriggered == null || eventTime.isBefore(lastTriggered)) {
+            return false;
+        }
+        long gapMs = Duration.between(lastTriggered, eventTime).toMillis();
+        return gapMs <= mergeGapMs;
+    }
+
     private AlertResponse toResponse(ClinicalAlert alert) {
+        OffsetDateTime lastTriggered = alert.getLastTriggeredAt() != null
+                ? alert.getLastTriggeredAt()
+                : alert.getCreatedAt();
+        int triggerCount = Math.max(1, alert.getTriggerCount());
+        double maxConfidence = Math.max(alert.getMaxConfidence(), alert.getConfidence());
         return new AlertResponse(
                 alert.getId(),
                 alert.getPatient().getId(),
@@ -183,7 +243,10 @@ public class AlertService {
                 alert.getRmssdMs(),
                 alert.getSqiScore(),
                 alert.isAcknowledged(),
-                alert.getCreatedAt()
+                alert.getCreatedAt(),
+                lastTriggered,
+                triggerCount,
+                maxConfidence
         );
     }
 }

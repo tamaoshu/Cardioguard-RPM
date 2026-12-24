@@ -52,6 +52,15 @@ public class ClinicalAlert {
     @Column(name = "created_at")
     private OffsetDateTime createdAt;
 
+    @Column(name = "last_triggered_at", nullable = false)
+    private OffsetDateTime lastTriggeredAt;
+
+    @Column(name = "trigger_count", nullable = false)
+    private int triggerCount = 1;
+
+    @Column(name = "max_confidence", nullable = false)
+    private double maxConfidence;
+
     public UUID getId() {
         return id;
     }
@@ -138,5 +147,29 @@ public class ClinicalAlert {
 
     public void setCreatedAt(OffsetDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public OffsetDateTime getLastTriggeredAt() {
+        return lastTriggeredAt;
+    }
+
+    public void setLastTriggeredAt(OffsetDateTime lastTriggeredAt) {
+        this.lastTriggeredAt = lastTriggeredAt;
+    }
+
+    public int getTriggerCount() {
+        return triggerCount;
+    }
+
+    public void setTriggerCount(int triggerCount) {
+        this.triggerCount = triggerCount;
+    }
+
+    public double getMaxConfidence() {
+        return maxConfidence;
+    }
+
+    public void setMaxConfidence(double maxConfidence) {
+        this.maxConfidence = maxConfidence;
     }
 }

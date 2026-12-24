@@ -2,6 +2,8 @@ package ua.ztu.cardioguard.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -9,6 +11,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -19,6 +24,7 @@ import ua.ztu.cardioguard.domain.ClinicalAlert;
 import ua.ztu.cardioguard.domain.PatientProfile;
 import ua.ztu.cardioguard.domain.Role;
 import ua.ztu.cardioguard.domain.User;
+import ua.ztu.cardioguard.dto.AlertDtos.AlertResponse;
 import ua.ztu.cardioguard.dto.TelemetryDtos.ProcessedMessage;
 import ua.ztu.cardioguard.dto.TelemetryDtos.RiskStatusPayload;
 import ua.ztu.cardioguard.kafka.AlertEventProducer;
@@ -238,6 +244,109 @@ class AlertServiceEvaluateProcessedTest {
         alertService.evaluateProcessed(critical);
 
         verify(clinicalAlertRepository, never()).save(any());
+    }
+
+    @Test
+    void triggerWithin60s_updatesExistingEventWithoutPublishingKafka() {
+        long t0 = 1_700_000_000_000L;
+        long t1 = t0 + 60_000L; // exact 60s boundary -> merge
+        ClinicalAlert existing = TestFixtures.alert(UUID.randomUUID(), patient);
+        OffsetDateTime ts0 = Instant.ofEpochMilli(t0).atOffset(ZoneOffset.UTC);
+        existing.setCreatedAt(ts0);
+        existing.setLastTriggeredAt(ts0);
+        existing.setTriggerCount(1);
+        existing.setMaxConfidence(0.85);
+        existing.setAcknowledged(true);
+
+        when(clinicalAlertRepository.findTopByPatientIdOrderByLastTriggeredAtDesc(patient.getId()))
+                .thenReturn(Optional.of(existing));
+        when(clinicalAlertRepository.findById(existing.getId())).thenReturn(Optional.of(existing));
+        when(clinicalAlertRepository.recordRepeatTrigger(
+                eq(existing.getId()), any(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyString()))
+                .thenReturn(1);
+
+        ProcessedMessage msg = TestFixtures.processedAt(
+                token, t1, true, 0.90, false, 0.94, "ARRHYTHMIA");
+        alertService.evaluateProcessed(msg);
+        alertService.evaluateProcessed(msg);
+
+        verify(clinicalAlertRepository, never()).save(any());
+        verify(clinicalAlertRepository, times(1)).recordRepeatTrigger(
+                eq(existing.getId()),
+                eq(Instant.ofEpochMilli(t1).atOffset(ZoneOffset.UTC)),
+                eq(0.94),
+                anyDouble(),
+                anyDouble(),
+                anyDouble(),
+                anyDouble(),
+                eq("ARRHYTHMIA"));
+        verify(alertEventProducer, never()).publish(any(), any());
+        ArgumentCaptor<AlertResponse> wsCaptor = ArgumentCaptor.forClass(AlertResponse.class);
+        verify(telemetryWsService, times(1)).publishAlert(wsCaptor.capture(), eq(token));
+        assertThat(wsCaptor.getValue().id()).isEqualTo(existing.getId());
+    }
+
+    @Test
+    void triggerAfter60s_createsNewUnacknowledgedEventEvenIfPreviousAcked() {
+        long t0 = 1_700_000_000_000L;
+        long t1 = t0 + 61_000L; // > 60s -> new event
+        ClinicalAlert existing = TestFixtures.alert(UUID.randomUUID(), patient);
+        OffsetDateTime ts0 = Instant.ofEpochMilli(t0).atOffset(ZoneOffset.UTC);
+        existing.setCreatedAt(ts0);
+        existing.setLastTriggeredAt(ts0);
+        existing.setAcknowledged(true);
+
+        when(clinicalAlertRepository.findTopByPatientIdOrderByLastTriggeredAtDesc(patient.getId()))
+                .thenReturn(Optional.of(existing));
+
+        ProcessedMessage msg = TestFixtures.processedAt(
+                token, t1, true, 0.90, false, 0.88, "ARRHYTHMIA");
+        alertService.evaluateProcessed(msg);
+        alertService.evaluateProcessed(msg);
+
+        ArgumentCaptor<ClinicalAlert> savedCaptor = ArgumentCaptor.forClass(ClinicalAlert.class);
+        verify(clinicalAlertRepository, times(1)).save(savedCaptor.capture());
+        assertThat(savedCaptor.getValue().isAcknowledged()).isFalse();
+        assertThat(savedCaptor.getValue().getTriggerCount()).isEqualTo(1);
+        assertThat(savedCaptor.getValue().getCreatedAt())
+                .isEqualTo(Instant.ofEpochMilli(t1).atOffset(ZoneOffset.UTC));
+        assertThat(savedCaptor.getValue().getLastTriggeredAt())
+                .isEqualTo(Instant.ofEpochMilli(t1).atOffset(ZoneOffset.UTC));
+        verify(alertEventProducer, times(1)).publish(any(), eq(token));
+        verify(telemetryWsService, times(1)).publishAlert(any(), eq(token));
+    }
+
+    @Test
+    void freshServiceInstance_mergesWithLatestDbEventAcrossRestart() {
+        long t0 = 1_700_000_000_000L;
+        long t1 = t0 + 25_000L;
+        ClinicalAlert dbAlert = TestFixtures.alert(UUID.randomUUID(), patient);
+        OffsetDateTime ts0 = Instant.ofEpochMilli(t0).atOffset(ZoneOffset.UTC);
+        dbAlert.setCreatedAt(ts0);
+        dbAlert.setLastTriggeredAt(ts0);
+
+        when(clinicalAlertRepository.findTopByPatientIdOrderByLastTriggeredAtDesc(patient.getId()))
+                .thenReturn(Optional.of(dbAlert));
+        when(clinicalAlertRepository.findById(dbAlert.getId())).thenReturn(Optional.of(dbAlert));
+
+        AlertService restarted = new AlertService(
+                clinicalAlertRepository,
+                patientProfileRepository,
+                mock(UserRepository.class),
+                mock(PatientService.class),
+                telemetryWsService,
+                alertEventProducer,
+                TestFixtures.properties()
+        );
+        ProcessedMessage msg = TestFixtures.processedAt(
+                token, t1, true, 0.90, false, 0.82, "ARRHYTHMIA");
+        restarted.evaluateProcessed(msg);
+        restarted.evaluateProcessed(msg);
+
+        verify(clinicalAlertRepository, times(1)).recordRepeatTrigger(
+                eq(dbAlert.getId()), any(), eq(0.82), anyDouble(), anyDouble(), anyDouble(), anyDouble(), eq("ARRHYTHMIA"));
+        verify(clinicalAlertRepository, never()).save(any());
+        verify(alertEventProducer, never()).publish(any(), any());
     }
 
     private void assertRisk(String expected) {

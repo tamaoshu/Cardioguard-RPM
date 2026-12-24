@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import ua.ztu.cardioguard.config.CardioguardProperties;
 import ua.ztu.cardioguard.domain.PatientProfile;
 import ua.ztu.cardioguard.domain.User;
 import ua.ztu.cardioguard.dto.PatientDtos.CreatePatientRequest;
@@ -31,19 +32,22 @@ public class PatientService {
     private final ClinicalReportRepository clinicalReportRepository;
     private final UserRepository userRepository;
     private final PiiCryptoService piiCryptoService;
+    private final CardioguardProperties properties;
 
     public PatientService(
             PatientProfileRepository patientProfileRepository,
             ClinicalAlertRepository clinicalAlertRepository,
             ClinicalReportRepository clinicalReportRepository,
             UserRepository userRepository,
-            PiiCryptoService piiCryptoService
+            PiiCryptoService piiCryptoService,
+            CardioguardProperties properties
     ) {
         this.patientProfileRepository = patientProfileRepository;
         this.clinicalAlertRepository = clinicalAlertRepository;
         this.clinicalReportRepository = clinicalReportRepository;
         this.userRepository = userRepository;
         this.piiCryptoService = piiCryptoService;
+        this.properties = properties;
     }
 
     @Transactional(readOnly = true)
@@ -76,7 +80,9 @@ public class PatientService {
         patient.setBirthYear(request.birthYear());
         patient.setBiologicalSex(request.biologicalSex());
         patient.setAlertThreshold(normalizeThreshold(
-                request.alertThreshold() != null ? request.alertThreshold() : 0.70));
+                request.alertThreshold() != null
+                        ? request.alertThreshold()
+                        : properties.alert().defaultThreshold()));
         patient.setCreatedAt(OffsetDateTime.now(ZoneOffset.UTC));
         return toResponse(patientProfileRepository.save(patient));
     }

@@ -36,7 +36,7 @@ public final class TestFixtures {
                 new CardioguardProperties.Cors(
                         java.util.List.of("http://localhost:5173")
                 ),
-                new CardioguardProperties.Alert(0.35, 2, 0.45),
+                new CardioguardProperties.Alert(0.35, 2, 0.45, 60L, 0.70),
                 new CardioguardProperties.Seed(
                         false,
                         "doctor@cardioguard.local",
@@ -135,7 +135,11 @@ public final class TestFixtures {
         alert.setRmssdMs(25.0);
         alert.setSqiScore(0.8);
         alert.setAcknowledged(false);
-        alert.setCreatedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        alert.setCreatedAt(now);
+        alert.setLastTriggeredAt(now);
+        alert.setTriggerCount(1);
+        alert.setMaxConfidence(0.91);
         return alert;
     }
 
@@ -162,6 +166,26 @@ public final class TestFixtures {
             double pArrhythmia,
             String predictedClass
     ) {
+        return processedAt(
+                token,
+                System.currentTimeMillis(),
+                windowReady,
+                sqi,
+                alertBlocked,
+                pArrhythmia,
+                predictedClass
+        );
+    }
+
+    public static ProcessedMessage processedAt(
+            UUID token,
+            long timestampMs,
+            boolean windowReady,
+            double sqi,
+            boolean alertBlocked,
+            double pArrhythmia,
+            String predictedClass
+    ) {
         AnalysisBlock analysis = new AnalysisBlock(
                 windowReady,
                 95.0,
@@ -178,7 +202,7 @@ public final class TestFixtures {
         );
         return new ProcessedMessage(
                 token,
-                System.currentTimeMillis(),
+                timestampMs,
                 new WaveformChunk(java.util.List.of(0.1, 0.2), java.util.List.of(0.1, 0.2)),
                 analysis,
                 "synthetic"

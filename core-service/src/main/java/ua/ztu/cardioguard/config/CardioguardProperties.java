@@ -26,7 +26,13 @@ public record CardioguardProperties(
     public record Cors(List<String> allowedOrigins) {
     }
 
-    public record Alert(double preAlertFloor, int consecutiveWindows, double sqiMin) {
+    public record Alert(
+            double preAlertFloor,
+            int consecutiveWindows,
+            double sqiMin,
+            long eventMergeGapSeconds,
+            double defaultThreshold
+    ) {
     }
 
     public record SeedPatient(

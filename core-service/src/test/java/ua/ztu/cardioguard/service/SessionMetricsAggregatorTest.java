@@ -68,6 +68,7 @@ class SessionMetricsAggregatorTest {
         a1.setRmssdMs(20);
         a1.setSqiScore(0.7);
         a1.setDetectedClass("ARRHYTHMIA");
+        a1.setTriggerCount(4);
         a1.setCreatedAt(OffsetDateTime.now(ZoneOffset.UTC));
 
         ClinicalAlert a2 = TestFixtures.alert(UUID.randomUUID(), patient);
@@ -76,6 +77,7 @@ class SessionMetricsAggregatorTest {
         a2.setRmssdMs(40);
         a2.setSqiScore(0.9);
         a2.setDetectedClass("NOISE");
+        a2.setTriggerCount(2);
         a2.setCreatedAt(OffsetDateTime.now(ZoneOffset.UTC));
 
         ClinicalAlert a3 = TestFixtures.alert(UUID.randomUUID(), patient);
@@ -89,6 +91,8 @@ class SessionMetricsAggregatorTest {
         Map<String, Object> metrics = aggregator(TestFixtures.properties()).aggregate(patient, 30);
 
         assertThat(metrics.get("window_count")).isEqualTo(3);
+        assertThat(metrics.get("persisted_alert_count")).isEqualTo(3);
+        assertThat(metrics.get("persisted_alert_trigger_count")).isEqualTo(7);
         assertThat(metrics.get("hr_bpm_mean")).isEqualTo(90.0);
         assertThat(metrics.get("hr_bpm_min")).isEqualTo(80.0);
         assertThat(metrics.get("hr_bpm_max")).isEqualTo(100.0);
@@ -115,8 +119,10 @@ class SessionMetricsAggregatorTest {
     void aggregate_prefersInfluxWhenWindowsPresent_andMergesAlertCounts() {
         ClinicalAlert arrhythmia = TestFixtures.alert(UUID.randomUUID(), patient);
         arrhythmia.setDetectedClass("CRITICAL_AFIB");
+        arrhythmia.setTriggerCount(5);
         ClinicalAlert noise = TestFixtures.alert(UUID.randomUUID(), patient);
         noise.setDetectedClass("UNRELIABLE");
+        noise.setTriggerCount(2);
         ClinicalAlert other = TestFixtures.alert(UUID.randomUUID(), patient);
         other.setDetectedClass("NORMAL");
         ClinicalAlert blank = TestFixtures.alert(UUID.randomUUID(), patient);
@@ -157,6 +163,7 @@ class SessionMetricsAggregatorTest {
         assertThat(((Number) metrics.get("noise_episode_count")).intValue()).isEqualTo(0);
         assertThat(metrics.get("observed_span_min")).isEqualTo(5.0);
         assertThat(metrics.get("persisted_alert_count")).isEqualTo(4);
+        assertThat(metrics.get("persisted_alert_trigger_count")).isEqualTo(9);
         assertThat(metrics.get("telemetry_token")).isEqualTo(patient.getTelemetryToken().toString());
         assertThat(metrics.get("session_duration_min")).isEqualTo(30);
     }

@@ -34,8 +34,14 @@ CREATE TABLE IF NOT EXISTS clinical_alerts (
     sqi_score DOUBLE PRECISION NOT NULL,
     acknowledged BOOLEAN DEFAULT FALSE,
     acknowledged_by UUID REFERENCES users(id),
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    last_triggered_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    trigger_count INT NOT NULL DEFAULT 1,
+    max_confidence DOUBLE PRECISION NOT NULL DEFAULT 0.0
 );
+
+CREATE INDEX IF NOT EXISTS idx_clinical_alerts_patient_last_triggered
+    ON clinical_alerts (patient_id, last_triggered_at DESC);
 
 CREATE TABLE IF NOT EXISTS clinical_reports (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

@@ -18,7 +18,10 @@ public final class AlertDtos {
             double rmssdMs,
             double sqiScore,
             boolean acknowledged,
-            OffsetDateTime createdAt
+            OffsetDateTime createdAt,
+            OffsetDateTime lastTriggeredAt,
+            int triggerCount,
+            double maxConfidence
     ) {
     }
 }

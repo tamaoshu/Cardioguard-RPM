@@ -31,6 +31,8 @@ cardioguard:
     pre-alert-floor: 0.35
     consecutive-windows: 2
     sqi-min: 0.45
+    event-merge-gap-seconds: 60
+    default-threshold: 0.70
   seed:
     enabled: false
     doctor-email: doctor@cardioguard.local

@@ -53,6 +53,7 @@ class TelemetryWsServiceTest {
 
     @Test
     void publishAlert_sendsToAlertsTopic() {
+        OffsetDateTime now = OffsetDateTime.now();
         AlertResponse alert = new AlertResponse(
                 UUID.randomUUID(),
                 UUID.randomUUID(),
@@ -63,7 +64,10 @@ class TelemetryWsServiceTest {
                 20,
                 0.8,
                 false,
-                OffsetDateTime.now()
+                now,
+                now,
+                1,
+                0.9
         );
         service.publishAlert(alert, token);
         verify(messagingTemplate).convertAndSend("/topic/alerts." + token, alert);
