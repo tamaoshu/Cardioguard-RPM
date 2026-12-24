@@ -349,6 +349,38 @@ class AlertServiceEvaluateProcessedTest {
         verify(alertEventProducer, never()).publish(any(), any());
     }
 
+    @Test
+    void backwardClockShift_mergesIntoExistingEventWithoutCreatingDuplicate() {
+        long t0 = 1_700_000_000_000L;
+        long tBehindSmall = t0 - 10_000L;
+        long tBehindLarge = t0 - 120_000L;
+        ClinicalAlert existing = TestFixtures.alert(UUID.randomUUID(), patient);
+        OffsetDateTime ts0 = Instant.ofEpochMilli(t0).atOffset(ZoneOffset.UTC);
+        existing.setCreatedAt(ts0);
+        existing.setLastTriggeredAt(ts0);
+        existing.setTriggerCount(2);
+
+        when(clinicalAlertRepository.findTopByPatientIdOrderByLastTriggeredAtDesc(patient.getId()))
+                .thenReturn(Optional.of(existing));
+        when(clinicalAlertRepository.findById(existing.getId())).thenReturn(Optional.of(existing));
+
+        ProcessedMessage small = TestFixtures.processedAt(
+                token, tBehindSmall, true, 0.90, false, 0.86, "ARRHYTHMIA");
+        alertService.evaluateProcessed(small);
+        alertService.evaluateProcessed(small);
+
+        ProcessedMessage large = TestFixtures.processedAt(
+                token, tBehindLarge, true, 0.90, false, 0.89, "ARRHYTHMIA");
+        alertService.evaluateProcessed(large);
+        alertService.evaluateProcessed(large);
+
+        verify(clinicalAlertRepository, times(2)).recordRepeatTrigger(
+                eq(existing.getId()), any(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyDouble(), eq("ARRHYTHMIA"));
+        verify(clinicalAlertRepository, never()).save(any());
+        verify(alertEventProducer, never()).publish(any(), any());
+        verify(telemetryWsService, times(2)).publishAlert(any(), eq(token));
+    }
+
     private void assertRisk(String expected) {
         ArgumentCaptor<RiskStatusPayload> captor = ArgumentCaptor.forClass(RiskStatusPayload.class);
         verify(telemetryWsService).publishRisk(captor.capture());

@@ -15,9 +15,9 @@ public interface ClinicalAlertRepository extends JpaRepository<ClinicalAlert, UU
 
     List<ClinicalAlert> findByPatientIdOrderByCreatedAtDesc(UUID patientId);
 
-    List<ClinicalAlert> findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(
+    List<ClinicalAlert> findByPatientIdAndLastTriggeredAtGreaterThanEqualOrderByCreatedAtAsc(
             UUID patientId,
-            OffsetDateTime createdAfter
+            OffsetDateTime since
     );
 
     Optional<ClinicalAlert> findTopByPatientIdOrderByLastTriggeredAtDesc(UUID patientId);
@@ -27,7 +27,7 @@ public interface ClinicalAlertRepository extends JpaRepository<ClinicalAlert, UU
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             UPDATE ClinicalAlert a
-            SET a.lastTriggeredAt = :lastTriggeredAt,
+            SET a.lastTriggeredAt = CASE WHEN :lastTriggeredAt > a.lastTriggeredAt THEN :lastTriggeredAt ELSE a.lastTriggeredAt END,
                 a.triggerCount = a.triggerCount + 1,
                 a.confidence = :confidence,
                 a.maxConfidence = CASE WHEN :confidence > a.maxConfidence THEN :confidence ELSE a.maxConfidence END,

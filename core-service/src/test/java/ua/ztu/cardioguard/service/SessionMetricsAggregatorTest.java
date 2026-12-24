@@ -46,7 +46,7 @@ class SessionMetricsAggregatorTest {
 
     @Test
     void aggregate_emptyAlerts_returnsZerosAndToken() {
-        when(clinicalAlertRepository.findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(
+        when(clinicalAlertRepository.findByPatientIdAndLastTriggeredAtGreaterThanEqualOrderByCreatedAtAsc(
                 eq(patient.getId()), any(OffsetDateTime.class)))
                 .thenReturn(List.of());
 
@@ -58,6 +58,25 @@ class SessionMetricsAggregatorTest {
         assertThat(metrics.get("hr_bpm_mean")).isEqualTo(0.0);
         assertThat(metrics.get("dominant_class")).isEqualTo("UNKNOWN");
         assertThat(metrics).doesNotContainKeys("full_name", "patient_name", "email");
+    }
+
+    @Test
+    void aggregate_includesOngoingEventStartedTwoHoursAgoWithRecentLastTrigger() {
+        ClinicalAlert ongoing = TestFixtures.alert(UUID.randomUUID(), patient);
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        ongoing.setCreatedAt(now.minusHours(2));
+        ongoing.setLastTriggeredAt(now.minusSeconds(10));
+        ongoing.setTriggerCount(5);
+        ongoing.setDetectedClass("ARRHYTHMIA");
+
+        when(clinicalAlertRepository.findByPatientIdAndLastTriggeredAtGreaterThanEqualOrderByCreatedAtAsc(
+                eq(patient.getId()), any(OffsetDateTime.class)))
+                .thenReturn(List.of(ongoing));
+
+        Map<String, Object> metrics = aggregator(TestFixtures.properties()).aggregate(patient, 30);
+
+        assertThat(metrics.get("persisted_alert_count")).isEqualTo(1);
+        assertThat(metrics.get("persisted_alert_trigger_count")).isEqualTo(5);
     }
 
     @Test
@@ -84,7 +103,7 @@ class SessionMetricsAggregatorTest {
         a3.setHrBpm(90);
         a3.setDetectedClass(null);
 
-        when(clinicalAlertRepository.findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(
+        when(clinicalAlertRepository.findByPatientIdAndLastTriggeredAtGreaterThanEqualOrderByCreatedAtAsc(
                 eq(patient.getId()), any(OffsetDateTime.class)))
                 .thenReturn(List.of(a1, a2, a3));
 
@@ -104,7 +123,7 @@ class SessionMetricsAggregatorTest {
 
     @Test
     void aggregate_clampsSessionMinutes() {
-        when(clinicalAlertRepository.findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(
+        when(clinicalAlertRepository.findByPatientIdAndLastTriggeredAtGreaterThanEqualOrderByCreatedAtAsc(
                 eq(patient.getId()), any(OffsetDateTime.class)))
                 .thenReturn(List.of());
 
@@ -128,7 +147,7 @@ class SessionMetricsAggregatorTest {
         ClinicalAlert blank = TestFixtures.alert(UUID.randomUUID(), patient);
         blank.setDetectedClass(null);
 
-        when(clinicalAlertRepository.findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(
+        when(clinicalAlertRepository.findByPatientIdAndLastTriggeredAtGreaterThanEqualOrderByCreatedAtAsc(
                 eq(patient.getId()), any(OffsetDateTime.class)))
                 .thenReturn(List.of(arrhythmia, noise, other, blank));
 
@@ -170,7 +189,7 @@ class SessionMetricsAggregatorTest {
 
     @Test
     void parseInflux_doesNotMultiplyClassCountsByFieldRows() {
-        when(clinicalAlertRepository.findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(
+        when(clinicalAlertRepository.findByPatientIdAndLastTriggeredAtGreaterThanEqualOrderByCreatedAtAsc(
                 eq(patient.getId()), any(OffsetDateTime.class)))
                 .thenReturn(List.of());
 
@@ -204,7 +223,7 @@ class SessionMetricsAggregatorTest {
     void aggregate_fallsBackWhenInfluxReturnsEmptyBody() {
         when(restTemplate.postForEntity(any(String.class), any(HttpEntity.class), eq(String.class)))
                 .thenReturn(ResponseEntity.status(HttpStatus.OK).<String>build());
-        when(clinicalAlertRepository.findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(
+        when(clinicalAlertRepository.findByPatientIdAndLastTriggeredAtGreaterThanEqualOrderByCreatedAtAsc(
                 eq(patient.getId()), any(OffsetDateTime.class)))
                 .thenReturn(List.of());
 
@@ -218,7 +237,7 @@ class SessionMetricsAggregatorTest {
     void aggregate_fallsBackWhenInfluxThrows() {
         when(restTemplate.postForEntity(any(String.class), any(HttpEntity.class), eq(String.class)))
                 .thenThrow(new RestClientException("down"));
-        when(clinicalAlertRepository.findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(
+        when(clinicalAlertRepository.findByPatientIdAndLastTriggeredAtGreaterThanEqualOrderByCreatedAtAsc(
                 eq(patient.getId()), any(OffsetDateTime.class)))
                 .thenReturn(List.of());
 
@@ -231,7 +250,7 @@ class SessionMetricsAggregatorTest {
     void aggregate_fallsBackWhenInfluxCsvHasNoWindows() {
         when(restTemplate.postForEntity(any(String.class), any(HttpEntity.class), eq(String.class)))
                 .thenReturn(new ResponseEntity<>("# only comment\n", HttpStatus.OK));
-        when(clinicalAlertRepository.findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(
+        when(clinicalAlertRepository.findByPatientIdAndLastTriggeredAtGreaterThanEqualOrderByCreatedAtAsc(
                 eq(patient.getId()), any(OffsetDateTime.class)))
                 .thenReturn(List.of());
 
@@ -243,7 +262,7 @@ class SessionMetricsAggregatorTest {
     @Test
     void aggregate_fallsBackWhenInfluxUrlBlank() {
         CardioguardProperties props = TestFixtures.propertiesWithInflux("   ");
-        when(clinicalAlertRepository.findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(
+        when(clinicalAlertRepository.findByPatientIdAndLastTriggeredAtGreaterThanEqualOrderByCreatedAtAsc(
                 eq(patient.getId()), any(OffsetDateTime.class)))
                 .thenReturn(List.of());
 
@@ -254,7 +273,7 @@ class SessionMetricsAggregatorTest {
 
     @Test
     void parseInflux_blankPredictedClassAndNoiseAndAfib_andNon2xx() {
-        when(clinicalAlertRepository.findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(
+        when(clinicalAlertRepository.findByPatientIdAndLastTriggeredAtGreaterThanEqualOrderByCreatedAtAsc(
                 eq(patient.getId()), any(OffsetDateTime.class)))
                 .thenReturn(List.of());
 
@@ -293,7 +312,7 @@ class SessionMetricsAggregatorTest {
         a3.setHrBpm(100);
         a3.setDetectedClass("UNRELIABLE");
 
-        when(clinicalAlertRepository.findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(
+        when(clinicalAlertRepository.findByPatientIdAndLastTriggeredAtGreaterThanEqualOrderByCreatedAtAsc(
                 eq(patient.getId()), any(OffsetDateTime.class)))
                 .thenReturn(List.of(a1, a2, a3));
 

@@ -63,7 +63,7 @@ public class SessionMetricsAggregator {
 
     private void mergeAlertCounts(UUID patientId, OffsetDateTime since, Map<String, Object> target) {
         List<ClinicalAlert> alerts = clinicalAlertRepository
-                .findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(patientId, since);
+                .findByPatientIdAndLastTriggeredAtGreaterThanEqualOrderByCreatedAtAsc(patientId, since);
         int arrhythmia = 0;
         int noise = 0;
         int triggerSum = 0;
@@ -86,7 +86,7 @@ public class SessionMetricsAggregator {
 
     private Map<String, Object> aggregateFromAlerts(UUID patientId, OffsetDateTime since, int minutes) {
         List<ClinicalAlert> alerts = clinicalAlertRepository
-                .findByPatientIdAndCreatedAtAfterOrderByCreatedAtAsc(patientId, since);
+                .findByPatientIdAndLastTriggeredAtGreaterThanEqualOrderByCreatedAtAsc(patientId, since);
         Map<String, Object> out = new LinkedHashMap<>();
         int triggerSum = 0;
         for (ClinicalAlert alert : alerts) {

@@ -16,6 +16,7 @@ import ua.ztu.cardioguard.domain.ClinicalAlert;
 import ua.ztu.cardioguard.domain.PatientProfile;
 import ua.ztu.cardioguard.domain.User;
 import ua.ztu.cardioguard.service.AlertService;
+import ua.ztu.cardioguard.service.SessionMetricsAggregator;
 import ua.ztu.cardioguard.support.AbstractIntegrationTest;
 import ua.ztu.cardioguard.support.TestFixtures;
 
@@ -23,6 +24,9 @@ class AlertApiIT extends AbstractIntegrationTest {
 
     @Autowired
     private AlertService alertService;
+
+    @Autowired
+    private SessionMetricsAggregator sessionMetricsAggregator;
 
     @Test
     void listAndAcknowledgeAlert() throws Exception {
@@ -112,6 +116,74 @@ class AlertApiIT extends AbstractIntegrationTest {
         assertThat(afterGap.getFirst().getTriggerCount()).isEqualTo(1);
         assertThat(afterGap.getFirst().getCreatedAt())
                 .isEqualTo(Instant.ofEpochMilli(t2).atOffset(ZoneOffset.UTC));
+    }
+
+    @Test
+    void sessionMetricsAggregator_includesOngoingEventByLastTriggeredAt() {
+        User doctor = persistDoctor("ongoing@test.local", "Doctor123!");
+        PatientProfile patient = persistPatient(doctor, "Ongoing Patient", UUID.randomUUID());
+
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        ClinicalAlert ongoing = new ClinicalAlert();
+        ongoing.setPatient(patient);
+        ongoing.setDetectedClass("ARRHYTHMIA");
+        ongoing.setConfidence(0.88);
+        ongoing.setMaxConfidence(0.92);
+        ongoing.setHrBpm(118);
+        ongoing.setSdnnMs(45);
+        ongoing.setRmssdMs(32);
+        ongoing.setSqiScore(0.90);
+        ongoing.setAcknowledged(false);
+        ongoing.setCreatedAt(now.minusHours(2));
+        ongoing.setLastTriggeredAt(now.minusSeconds(10));
+        ongoing.setTriggerCount(4);
+        clinicalAlertRepository.save(ongoing);
+
+        ClinicalAlert old = new ClinicalAlert();
+        old.setPatient(patient);
+        old.setDetectedClass("ARRHYTHMIA");
+        old.setConfidence(0.82);
+        old.setMaxConfidence(0.82);
+        old.setHrBpm(110);
+        old.setSdnnMs(40);
+        old.setRmssdMs(30);
+        old.setSqiScore(0.88);
+        old.setAcknowledged(false);
+        old.setCreatedAt(now.minusHours(2));
+        old.setLastTriggeredAt(now.minusMinutes(45));
+        old.setTriggerCount(2);
+        clinicalAlertRepository.save(old);
+
+        var metrics = sessionMetricsAggregator.aggregate(patient, 30);
+        assertThat(metrics.get("persisted_alert_count")).isEqualTo(1);
+        assertThat(metrics.get("persisted_alert_trigger_count")).isEqualTo(4);
+    }
+
+    @Test
+    void backwardClockShift_mergesAndKeepsLastTriggeredAtMonotonic() {
+        User doctor = persistDoctor("skew@test.local", "Doctor123!");
+        UUID token = UUID.randomUUID();
+        PatientProfile patient = persistPatient(doctor, "Clock Skew Patient", token);
+
+        long t0 = 1_700_000_000_000L;
+        var m0 = TestFixtures.processedAt(token, t0, true, 0.90, false, 0.80, "ARRHYTHMIA");
+        alertService.evaluateProcessed(m0);
+        alertService.evaluateProcessed(m0);
+
+        var back1 = TestFixtures.processedAt(token, t0 - 10_000L, true, 0.90, false, 0.85, "ARRHYTHMIA");
+        alertService.evaluateProcessed(back1);
+        alertService.evaluateProcessed(back1);
+
+        var back2 = TestFixtures.processedAt(token, t0 - 5_000L, true, 0.90, false, 0.91, "ARRHYTHMIA");
+        alertService.evaluateProcessed(back2);
+        alertService.evaluateProcessed(back2);
+
+        var rows = clinicalAlertRepository.findByPatientIdOrderByCreatedAtDesc(patient.getId());
+        assertThat(rows).hasSize(1);
+        assertThat(rows.getFirst().getTriggerCount()).isEqualTo(3);
+        assertThat(rows.getFirst().getMaxConfidence()).isEqualTo(0.91);
+        assertThat(rows.getFirst().getLastTriggeredAt())
+                .isEqualTo(Instant.ofEpochMilli(t0).atOffset(ZoneOffset.UTC));
     }
 
     @Test

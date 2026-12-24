@@ -220,10 +220,19 @@ public class AlertService {
         OffsetDateTime lastTriggered = latest.getLastTriggeredAt() != null
                 ? latest.getLastTriggeredAt()
                 : latest.getCreatedAt();
-        if (lastTriggered == null || eventTime.isBefore(lastTriggered)) {
+        if (lastTriggered == null) {
             return false;
         }
         long gapMs = Duration.between(lastTriggered, eventTime).toMillis();
+        if (gapMs < 0L) {
+            log.warn(
+                    "Backward clock shift detected: eventTime={} < lastTriggeredAt={} for alertId={}; merging into existing event",
+                    eventTime,
+                    lastTriggered,
+                    latest.getId()
+            );
+            return true;
+        }
         return gapMs <= mergeGapMs;
     }
 
