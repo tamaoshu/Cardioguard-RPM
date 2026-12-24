@@ -111,6 +111,9 @@ export interface AlertResponse {
   sqiScore: number;
   acknowledged: boolean;
   createdAt: string;
+  lastTriggeredAt?: string;
+  triggerCount?: number;
+  maxConfidence?: number;
 }
 
 export interface ConfusionCounts {

@@ -7,6 +7,7 @@ import type {
 } from "../types";
 import { RING_CAPACITY } from "../types";
 import type { AttentionSnapshot } from "../lib/attention";
+import { upsertAlertInList } from "../lib/alerts";
 import {
   alertsDestination,
   getSharedStompClient,
@@ -221,10 +222,10 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
     const unsubAlerts = client.subscribe(alertsDestination(telemetryToken), (body) => {
       try {
         const alert = JSON.parse(body) as AlertResponse;
-        setState((prev) => {
-          if (prev.alerts.some((a) => a.id === alert.id)) return prev;
-          return { ...prev, alerts: [alert, ...prev.alerts] };
-        });
+        setState((prev) => ({
+          ...prev,
+          alerts: upsertAlertInList(prev.alerts, alert),
+        }));
       } catch {
       }
     });
@@ -252,7 +253,7 @@ export function usePatientTelemetry(telemetryToken: string | null | undefined) {
   const upsertAlert = useCallback((alert: AlertResponse) => {
     setState((prev) => ({
       ...prev,
-      alerts: prev.alerts.map((a) => (a.id === alert.id ? alert : a)),
+      alerts: upsertAlertInList(prev.alerts, alert),
     }));
   }, []);
 

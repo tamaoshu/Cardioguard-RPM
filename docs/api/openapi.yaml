@@ -555,7 +555,7 @@ paths:
         |-------------|----------------|
         | `/topic/telemetry.{token}` | `ProcessedMessage` |
         | `/topic/risk.{token}` | `RiskStatusPayload` |
-        | `/topic/alerts.{token}` | `AlertResponse` |
+        | `/topic/alerts.{telemetryToken}` | `AlertResponse` (нова подія або оновлення події з тим самим `id` у межах 60 с) |
 
         Handshake вимагає JWT: `Authorization: Bearer` або query `access_token` (так підключається фронт). Без валідного токена з'єднання відхиляється.
       responses:
@@ -863,6 +863,9 @@ components:
         - sqiScore
         - acknowledged
         - createdAt
+        - lastTriggeredAt
+        - triggerCount
+        - maxConfidence
       properties:
         id:
           type: string
@@ -893,6 +896,20 @@ components:
         createdAt:
           type: string
           format: date-time
+          description: Час початку події тривоги
+        lastTriggeredAt:
+          type: string
+          format: date-time
+          description: Час останнього спрацювання в межах цієї події
+        triggerCount:
+          type: integer
+          minimum: 1
+          example: 3
+          description: Кількість спрацювань, об'єднаних у подію
+        maxConfidence:
+          type: number
+          format: double
+          description: Максимальна ймовірність аритмії за всі спрацювання події
 
     ControlCommand:
       type: string
