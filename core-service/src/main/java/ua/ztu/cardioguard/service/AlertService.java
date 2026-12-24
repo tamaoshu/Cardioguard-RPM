@@ -1,5 +1,6 @@
 package ua.ztu.cardioguard.service;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -35,6 +36,7 @@ import ua.ztu.cardioguard.websocket.TelemetryWsService;
 public class AlertService {
 
     private static final Logger log = LoggerFactory.getLogger(AlertService.class);
+    private static final long MAX_CLOCK_SKEW_MS = 60_000L;
 
     private final ClinicalAlertRepository clinicalAlertRepository;
     private final PatientProfileRepository patientProfileRepository;
@@ -43,6 +45,7 @@ public class AlertService {
     private final TelemetryWsService telemetryWsService;
     private final AlertEventProducer alertEventProducer;
     private final CardioguardProperties properties;
+    private final Clock clock;
     private final ConcurrentHashMap<UUID, AtomicInteger> consecutiveCritical = new ConcurrentHashMap<>();
 
     public AlertService(
@@ -52,7 +55,8 @@ public class AlertService {
             PatientService patientService,
             TelemetryWsService telemetryWsService,
             AlertEventProducer alertEventProducer,
-            CardioguardProperties properties
+            CardioguardProperties properties,
+            Clock clock
     ) {
         this.clinicalAlertRepository = clinicalAlertRepository;
         this.patientProfileRepository = patientProfileRepository;
@@ -61,6 +65,7 @@ public class AlertService {
         this.telemetryWsService = telemetryWsService;
         this.alertEventProducer = alertEventProducer;
         this.properties = properties;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -209,11 +214,24 @@ public class AlertService {
         return analysis.probabilities().getOrDefault(key, 0.0);
     }
 
-    private static OffsetDateTime resolveEventTime(long timestampMs) {
-        if (timestampMs > 0L) {
-            return Instant.ofEpochMilli(timestampMs).atOffset(ZoneOffset.UTC);
+    private OffsetDateTime resolveEventTime(long timestampMs) {
+        OffsetDateTime serverNow = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC);
+        if (timestampMs <= 0L) {
+            return serverNow;
         }
-        return OffsetDateTime.now(ZoneOffset.UTC);
+        OffsetDateTime messageTime = Instant.ofEpochMilli(timestampMs).atOffset(ZoneOffset.UTC);
+        long skewMs = Math.abs(Duration.between(serverNow, messageTime).toMillis());
+        if (skewMs <= MAX_CLOCK_SKEW_MS) {
+            return messageTime;
+        }
+        log.warn(
+                "Telemetry message timestamp={} differs from server time={} by {} ms (> {} ms); using server time",
+                messageTime,
+                serverNow,
+                skewMs,
+                MAX_CLOCK_SKEW_MS
+        );
+        return serverNow;
     }
 
     private static boolean canMerge(ClinicalAlert latest, OffsetDateTime eventTime, long mergeGapMs) {
@@ -225,13 +243,24 @@ public class AlertService {
         }
         long gapMs = Duration.between(lastTriggered, eventTime).toMillis();
         if (gapMs < 0L) {
+            if (gapMs >= -mergeGapMs) {
+                log.warn(
+                        "Minor backward jitter detected: eventTime={} < lastTriggeredAt={} (gap={} ms) for alertId={}; merging into existing event",
+                        eventTime,
+                        lastTriggered,
+                        gapMs,
+                        latest.getId()
+                );
+                return true;
+            }
             log.warn(
-                    "Backward clock shift detected: eventTime={} < lastTriggeredAt={} for alertId={}; merging into existing event",
+                    "Backward gap exceeds merge window: eventTime={} < lastTriggeredAt={} (gap={} ms) for alertId={}; creating new event",
                     eventTime,
                     lastTriggered,
+                    gapMs,
                     latest.getId()
             );
-            return true;
+            return false;
         }
         return gapMs <= mergeGapMs;
     }

@@ -70,7 +70,8 @@ class AlertApiIT extends AbstractIntegrationTest {
         UUID token = UUID.randomUUID();
         PatientProfile patient = persistPatient(doctor, "Event Patient", token);
 
-        long t0 = 1_700_000_000_000L;
+        long nowMs = System.currentTimeMillis();
+        long t0 = nowMs - 40_000L;
         var m0 = TestFixtures.processedAt(token, t0, true, 0.90, false, 0.80, "ARRHYTHMIA");
         alertService.evaluateProcessed(m0);
         alertService.evaluateProcessed(m0);
@@ -165,7 +166,7 @@ class AlertApiIT extends AbstractIntegrationTest {
         UUID token = UUID.randomUUID();
         PatientProfile patient = persistPatient(doctor, "Clock Skew Patient", token);
 
-        long t0 = 1_700_000_000_000L;
+        long t0 = System.currentTimeMillis();
         var m0 = TestFixtures.processedAt(token, t0, true, 0.90, false, 0.80, "ARRHYTHMIA");
         alertService.evaluateProcessed(m0);
         alertService.evaluateProcessed(m0);
@@ -184,6 +185,98 @@ class AlertApiIT extends AbstractIntegrationTest {
         assertThat(rows.getFirst().getMaxConfidence()).isEqualTo(0.91);
         assertThat(rows.getFirst().getLastTriggeredAt())
                 .isEqualTo(Instant.ofEpochMilli(t0).atOffset(ZoneOffset.UTC));
+    }
+
+    @Test
+    void laggingSensorClockBy3Hours_afterAckedEvent10MinAgo_createsSingleNewUnackedEvent() {
+        User doctor = persistDoctor("lag3h@test.local", "Doctor123!");
+        UUID token = UUID.randomUUID();
+        PatientProfile patient = persistPatient(doctor, "Lagging Clock Patient", token);
+
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        ClinicalAlert oldAcked = new ClinicalAlert();
+        oldAcked.setPatient(patient);
+        oldAcked.setDetectedClass("ARRHYTHMIA");
+        oldAcked.setConfidence(0.82);
+        oldAcked.setMaxConfidence(0.82);
+        oldAcked.setHrBpm(112);
+        oldAcked.setSdnnMs(40);
+        oldAcked.setRmssdMs(28);
+        oldAcked.setSqiScore(0.90);
+        oldAcked.setAcknowledged(true);
+        oldAcked.setAcknowledgedBy(doctor);
+        oldAcked.setCreatedAt(now.minusMinutes(12));
+        oldAcked.setLastTriggeredAt(now.minusMinutes(10));
+        oldAcked.setTriggerCount(1);
+        oldAcked = clinicalAlertRepository.save(oldAcked);
+
+        long lagMs = now.minusHours(3).toInstant().toEpochMilli();
+        var m1 = TestFixtures.processedAt(token, lagMs, true, 0.90, false, 0.85, "ARRHYTHMIA");
+        alertService.evaluateProcessed(m1);
+        alertService.evaluateProcessed(m1);
+
+        var m2 = TestFixtures.processedAt(token, lagMs + 2_000L, true, 0.91, false, 0.92, "ARRHYTHMIA");
+        alertService.evaluateProcessed(m2);
+        alertService.evaluateProcessed(m2);
+
+        var rows = clinicalAlertRepository.findByPatientIdOrderByCreatedAtDesc(patient.getId());
+        assertThat(rows).hasSize(2);
+        ClinicalAlert newest = rows.getFirst();
+        ClinicalAlert previous = rows.getLast();
+        assertThat(newest.getId()).isNotEqualTo(oldAcked.getId());
+        assertThat(newest.isAcknowledged()).isFalse();
+        assertThat(newest.getTriggerCount()).isEqualTo(2);
+        assertThat(newest.getMaxConfidence()).isEqualTo(0.92);
+        assertThat(newest.getCreatedAt()).isBetween(now.minusSeconds(10), now.plusSeconds(10));
+        assertThat(previous.getId()).isEqualTo(oldAcked.getId());
+        assertThat(previous.isAcknowledged()).isTrue();
+        assertThat(previous.getTriggerCount()).isEqualTo(1);
+    }
+
+    @Test
+    void fastSensorClockBy3Hours_afterAckedEvent10MinAgo_createsSingleNewUnackedEvent() {
+        User doctor = persistDoctor("fast3h@test.local", "Doctor123!");
+        UUID token = UUID.randomUUID();
+        PatientProfile patient = persistPatient(doctor, "Fast Clock Patient", token);
+
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        ClinicalAlert oldAcked = new ClinicalAlert();
+        oldAcked.setPatient(patient);
+        oldAcked.setDetectedClass("ARRHYTHMIA");
+        oldAcked.setConfidence(0.81);
+        oldAcked.setMaxConfidence(0.81);
+        oldAcked.setHrBpm(115);
+        oldAcked.setSdnnMs(42);
+        oldAcked.setRmssdMs(30);
+        oldAcked.setSqiScore(0.89);
+        oldAcked.setAcknowledged(true);
+        oldAcked.setAcknowledgedBy(doctor);
+        oldAcked.setCreatedAt(now.minusMinutes(12));
+        oldAcked.setLastTriggeredAt(now.minusMinutes(10));
+        oldAcked.setTriggerCount(1);
+        oldAcked = clinicalAlertRepository.save(oldAcked);
+
+        long fastMs = now.plusHours(3).toInstant().toEpochMilli();
+        var m1 = TestFixtures.processedAt(token, fastMs, true, 0.90, false, 0.84, "ARRHYTHMIA");
+        alertService.evaluateProcessed(m1);
+        alertService.evaluateProcessed(m1);
+
+        var m2 = TestFixtures.processedAt(token, fastMs + 2_000L, true, 0.92, false, 0.91, "ARRHYTHMIA");
+        alertService.evaluateProcessed(m2);
+        alertService.evaluateProcessed(m2);
+
+        var rows = clinicalAlertRepository.findByPatientIdOrderByCreatedAtDesc(patient.getId());
+        assertThat(rows).hasSize(2);
+        ClinicalAlert newest = rows.getFirst();
+        ClinicalAlert previous = rows.getLast();
+        assertThat(newest.getId()).isNotEqualTo(oldAcked.getId());
+        assertThat(newest.isAcknowledged()).isFalse();
+        assertThat(newest.getTriggerCount()).isEqualTo(2);
+        assertThat(newest.getMaxConfidence()).isEqualTo(0.91);
+        assertThat(newest.getCreatedAt()).isBetween(now.minusSeconds(10), now.plusSeconds(10));
+        assertThat(previous.getId()).isEqualTo(oldAcked.getId());
+        assertThat(previous.isAcknowledged()).isTrue();
+        assertThat(previous.getTriggerCount()).isEqualTo(1);
     }
 
     @Test
