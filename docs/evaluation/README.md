@@ -45,21 +45,22 @@
 
 ## 3. Модель у сервісі
 
-- `ai-dsp-service/models/cardio_cnn_lstm.onnx` — FINAL_CONFIG, seed 42, епоха 10. Параметри та хеші див. у `final_config.json`.
-- Пороги рішення записані в `metadata_props` ONNX (`tau_arrhythmia=0.1`, `tau_noise=0.7`). `inference_engine.py` читає їх звідти.
+- `ai-dsp-service/models/cardio_cnn_lstm.onnx` — **`B8`** (`no_attention`, смуга `0.5–8 Гц`, датасет `split_v3_f8` із виправленим змішуванням шуму до фільтра), seed `42`, епоха `6`. Параметри та SHA-256 див. у [`final_config.json`](final_config.json) (`selected_before_test_evaluation: false`, оскільки заміну робочої моделі ухвалено після перегляду тестових результатів `v3_f8` та 1-секундного тесту з неперервним шумом).
+- Параметри рішення записані в `metadata_props` ONNX (`tau_arrhythmia=0.5`, `tau_noise=0.5`, `f_high=8.0`). `inference_engine.py` читає їх звідти.
 - Шару уваги в моделі немає, тому ONNX має лише вихід `logits`, і UI не показує смугу уваги.
 - Експорт (checkpoint у git не зберігається):
 
   ```bash
-  python evaluate_and_export.py --cpu --export-onnx \
-    --checkpoint <final/model_best.pt> \
-    --test-npz data/processed/dataset_test_split_v2.npz
+  python evaluate_and_export.py --cpu --export-onnx --f-high 8.0 \
+    --checkpoint results_new/band/B8/final/model_best.pt \
+    --onnx ai-dsp-service/models/cardio_cnn_lstm.onnx \
+    --test-npz data/processed/dataset_test_split_v3_f8.npz
   ```
 
-- Перевірка після експорту:
-  - parity PyTorch ↔ ONNX: max abs diff 5.4·10⁻⁷;
-  - весь test через `CardioInferenceEngine`: Macro F1 **0.8724**, recall 0.841 / 0.939 / 0.861;
-  - еталон seed 42 у протоколі: 0.8723. Розбіжність — 1 вікно з 29 078.
+- Перевірка після експорту (`results_new/band/B8/candidate_export.json`):
+  - parity PyTorch ↔ ONNX (CPU): max abs diff `1.43·10⁻⁶`;
+  - тест `v3_f8`: Macro F1 **`0.8461`**, recall Normal / Arrhythmia / Noise = `0.916 / 0.754 / 0.858` (5-seed середнє `0.849 ± 0.006`).
+- Попередня модель **`B-ref`** (епоха `10`, пороги `0.10/0.70`, `split_v2`, Macro F1 `0.8724` на `v2` / `0.712 ± 0.011` на `v3_f8`) збережена як резервна копія у `ai-dsp-service/models/archive/cardio_cnn_lstm_bref_v2.onnx` і `docs/evaluation/archive/final_config_bref_v2.json`. Повний звіт і процедура відкату — у [`alarm_events_and_band.md`](alarm_events_and_band.md).
 
 ## 4. Індекс якості сигналу (SQI)
 
@@ -81,8 +82,9 @@
 - Затримка виявлення в офлайн-повторі: медіана 10 с, p90 12 с. Офлайн-вікна мають крок 2 с, а live-сервіс рахує вікно щосекунди (`INFERENCE_STEP=100`).
 - Виправлення автомата в `AlertService`:
   - пріоритет UNRELIABLE → Noise-veto → NORMAL → PRE_ALERT → CRITICAL;
-  - мінімум θ пацієнта 0.35 (UI, сервіс, SQL CHECK, OpenAPI).
-- Дедуплікації та refractory немає: після запису тривоги лічильник K обнуляється.
+  - мінімум θ пацієнта 0.35 (UI, сервіс, SQL CHECK, OpenAPI);
+  - стандартна конфігурація після впровадження `B8`: `θ = 0.50`, `K_live = 2` (див. [`alarm_events_and_band.md`](alarm_events_and_band.md)).
+- Групування тривог у live-сервісі (без refractory): повторні спрацювання в межах `60 с` від `last_triggered_at` об'єднуються в одну подію зі збереженням `acknowledged` (`AlertService` використовує інжектований серверний `Clock` із допуском розбіжності годинника `±60 с`). Після кожного спрацювання лічильник K обнуляється.
 
 ## 6. Продуктивність
 

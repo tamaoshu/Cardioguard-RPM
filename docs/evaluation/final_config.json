@@ -4,8 +4,8 @@
   "band_hz": [0.5, 8.0],
   "f_high": 8.0,
   "dataset_version": "split_v3_f8",
-  "selected_before_test_evaluation": true,
-  "selection": "user-approved promotion after 5-seed 1s continuous-noise confirmation vs B-ref",
+  "selected_before_test_evaluation": false,
+  "selection": "B8 promoted after reviewing v3_f8 and 1s continuous-noise test results (decision made post-test, not blind before test evaluation)",
   "seed": 42,
   "recipe": {
     "ema": true,
