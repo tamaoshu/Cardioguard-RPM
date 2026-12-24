@@ -274,7 +274,7 @@ Bootstrap (13 пацієнтів із вставками, `1000×`, `noise_boots
 - Резервні копії `B-ref` у git:
   - `ai-dsp-service/models/archive/cardio_cnn_lstm_bref_v2.onnx` (SHA-256 `b491c913666b3f2dd997f823c2574620ff2bc5410036ef1be4ee13479d07dfb4`)
   - `docs/evaluation/archive/final_config_bref_v2.json`
-- Підготовлено, але **ще не виконано** міграцію наявних пацієнтів зі старим стандартним порогом `0.70 → 0.50`: `infra/postgres/migrations/2026_12_default_threshold_050.sql`.
+- Виконано міграцію наявних пацієнтів зі старим стандартним порогом `0.70 → 0.50`: `infra/postgres/migrations/2026_12_default_threshold_050.sql` (`UPDATE 3`; пацієнт із індивідуальним порогом `0.81` не змінений).
 
 #### Повернення старої моделі `B-ref`
 
@@ -334,16 +334,16 @@ Bootstrap (13 пацієнтів із вставками, `1000×`, `noise_boots
 
 ## Результати тестів
 
-- `python -m pytest tests`: **36 passed** (`2.68s`)
-- `cd ai-dsp-service && python -m pytest`: **62 passed**, покриття **86.06%** (`test_smoke_pipeline.py` навмисно оновлено на метадані розгорнутої моделі `B8`: `tau_arrhythmia=0.50`, `tau_noise=0.50`, `f_high=8.0`)
+- `python -m pytest tests`: **38 passed** (`5.77s`, включно з `tests/test_sensor_emulator.py` для `adc_to_mv` та `load_raw_telemetry`)
+- `cd ai-dsp-service && python -m pytest`: **63 passed**, покриття **86.04%** (`test_smoke_pipeline.py` навмисно оновлено на метадані розгорнутої моделі `B8`: `tau_arrhythmia=0.50`, `tau_noise=0.50`, `f_high=8.0`; додано `test_ws_ingest_chunked_10_vs_single_array_identical_window_and_prediction`)
 - `mvn -f core-service verify`: **151 passed**, JaCoCo LINE **97.58%**, BRANCH **87.62%**, INSTRUCTION **97.45%** (додано тести на відставання та випередження годинника датчика на 3 год із серверним `Clock` і тест на серверне значення за замовчуванням `0.50`)
 - `cd frontend-client && npm run lint && npm run build && node --test tests/alerts.test.ts`: `oxlint` 0 помилок (6 попередніх попереджень), `tsc -b && vite build` OK, 3/3 passed
-- `docker compose` E2E (після перезбірки з `B8`, без видалення томів):
+- `docker compose` E2E (після перезбірки `ai-dsp-service` із фіксом `ws_telemetry_ingest`, без видалення томів):
   - старт `cardioguard-ai-dsp`: завантажено `cardio_cnn_lstm.onnx` (`978e4564...`, `tau_arrhythmia=0.5`, `tau_noise=0.5`, `f_high=8.0`);
   - створення пацієнтів без `alertThreshold`: сервер повертає `0.5`;
   - профіль `arrhythmia`: 1 подія тривоги (`triggerCount=8`, `maxConfidence=0.976`), SOAP-звіт успішно згенеровано через Ollama `qwen2.5:14b` (`window_count=17`, `persisted_alert_count=1`, `persisted_alert_trigger_count=8`);
-  - реальна шумова ділянка MIT-BIH 105 `[1200–1260s]` через `/ws/telemetry/{token}` (пакетами 10–14 с): `predicted_class="NOISE"` (`p_noise=0.676`, `p_arr=0.092`, `is_match=true`), **0 тривог**;
-  - зауваження щодо наявних обмежень (не вносилися сторонні рефакторинги): (a) профіль `dataset` `noise` у `app/generator.py` стартує із запису MIT-BIH 105 (`t=0`), де перші 60 с містять 79 нормальних ударів і 4 реальні екстрасистоли `V` без міток шуму `~` (перша `~` на `t=85.39 s`), тому на `[0–60s]` `B8` спрацювала на реальних `V`; (b) `app/main.py` (`ws_telemetry_ingest`) викликає `_normalize_mitbih_amplitude` окремо на кожному вхідному WS-пакеті, що спотворює короткі 10-семплові пакети; (c) синтетичний генератор із `noise_level=0.5` і спайками `3.5` є позарозподільним для обох моделей (47 вікон: `B8` 13 спрацювань, `B-ref` 17).
+  - реальна шумова ділянка MIT-BIH 105 `[1200–1260s]` через `/ws/telemetry/{token}` **пакетами по 10 відліків у мВ** (`(adc - 1024) / 200`, `600` пакетів, діапазон `[−3.35; +3.00]` мВ): `sqi = 0.852` (не відсічено лімітом `5.0` мВ), `predicted_class="NOISE"` (`p_noise=0.756`, `p_arr=0.050`, `is_match=true`), **0 тривог**;
+  - зауваження щодо наявних обмежень (не вносилися сторонні рефакторинги): (a) профіль `dataset` `noise` у `app/generator.py` стартує із запису MIT-BIH 105 (`t=0`), де перші 60 с містять 79 нормальних ударів і 4 реальні екстрасистоли `V` без міток шуму `~` (перша `~` на `t=85.39 s`), тому на `[0–60s]` `B8` спрацювала на реальних `V`; (b) синтетичний генератор із `noise_level=0.5` і спайками `3.5` є позарозподільним для обох моделей (47 вікон: `B8` 13 спрацювань, `B-ref` 17).
 
 ---
 

@@ -118,5 +118,6 @@
 - Обмеження стенда:
   - TLS немає ні на 443, ні в JDBC;
   - ключ pgcrypto передається як bind-параметр і може потрапити в журнали СКБД.
-- core-service працює на Spring Boot 4.1.3. `mvn -f core-service verify` (JDK 21) проходить: 137 тестів, JaCoCo LINE 97.4 %, BRANCH 87.0 % (gate ≥ 80 %).
-- ai-dsp-service: 57 тестів pytest, покриття 85.8 % (gate ≥ 80 %).
+- core-service працює на Spring Boot 4.1.3. `mvn -f core-service verify` (JDK 21) проходить: 151 тест, JaCoCo LINE 97.58 %, BRANCH 87.62 % (gate ≥ 80 %).
+- ai-dsp-service: 63 тести pytest, покриття 86.04 % (gate ≥ 80 %).
+- Загальні тести репозиторію (`pytest tests`): 38 passed.
