@@ -41,7 +41,7 @@ cardioguard:
     consecutive-windows: ${ALERT_CONSECUTIVE_WINDOWS:2}
     sqi-min: 0.45
     event-merge-gap-seconds: ${ALERT_EVENT_MERGE_GAP_SECONDS:60}
-    default-threshold: ${ALERT_DEFAULT_THRESHOLD:0.70}
+    default-threshold: ${ALERT_DEFAULT_THRESHOLD:0.50}
   seed:
     enabled: ${SEED_DEMO_DATA:true}
     doctor-email: doctor@cardioguard.local
@@ -55,13 +55,13 @@ cardioguard:
         medical-history: "Demo history: arrhythmia baseline"
         birth-year: 1985
         biological-sex: F
-        alert-threshold: 0.70
+        alert-threshold: 0.50
       - full-name: Demo Patient Noise
         telemetry-token: "f1f1f1f1-a2a2-b3b3-c4c4-d5d5d5d5d5d5"
         medical-history: "Demo history: noisy ambulatory signal"
         birth-year: 1990
         biological-sex: M
-        alert-threshold: 0.70
+        alert-threshold: 0.50
   ai-dsp:
     base-url: ${AI_DSP_BASE_URL:http://localhost:8081}
     timeout-ms: ${AI_DSP_TIMEOUT_MS:320000}

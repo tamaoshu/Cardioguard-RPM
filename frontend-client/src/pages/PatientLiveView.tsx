@@ -76,7 +76,7 @@ export function PatientLiveView() {
   const [controlError, setControlError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [ackBusy, setAckBusy] = useState<string | null>(null);
-  const [generator, setGeneratorState] = useState<GeneratorState>(defaultGenerator(0.7));
+  const [generator, setGeneratorState] = useState<GeneratorState>(defaultGenerator(0.5));
   const generatorPatientIdRef = useRef<string | null>(null);
   const [soapOpen, setSoapOpen] = useState(false);
   const [soapBusy, setSoapBusy] = useState(false);

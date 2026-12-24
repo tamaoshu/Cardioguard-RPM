@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS patient_profiles (
     encrypted_medical_history BYTEA,
     birth_year INT NOT NULL,
     biological_sex VARCHAR(16) NOT NULL,
-    alert_threshold DOUBLE PRECISION DEFAULT 0.70
+    alert_threshold DOUBLE PRECISION DEFAULT 0.50
         CHECK (alert_threshold BETWEEN 0.35 AND 0.95),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );

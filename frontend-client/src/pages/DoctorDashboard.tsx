@@ -44,7 +44,6 @@ export function DoctorDashboard() {
         birthYear,
         biologicalSex,
         medicalHistory: medicalHistory.trim() || undefined,
-        alertThreshold: 0.7,
       });
       setFullName("");
       setMedicalHistory("");

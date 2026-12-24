@@ -50,6 +50,24 @@ class PatientApiIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void createPatient_withoutThreshold_appliesServerDefault050() throws Exception {
+        User doctor = persistDoctor("default-thr@test.local", "Doctor123!");
+
+        mockMvc.perform(post("/api/patients")
+                        .header("Authorization", bearer(doctor))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName":"Default Threshold Patient",
+                                  "birthYear":1992,
+                                  "biologicalSex":"M"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.alertThreshold").value(0.50));
+    }
+
+    @Test
     void getPatient_foreignDoctor_forbidden() throws Exception {
         User owner = persistDoctor("owner@test.local", "Doctor123!");
         User other = persistDoctor("other@test.local", "Doctor123!");

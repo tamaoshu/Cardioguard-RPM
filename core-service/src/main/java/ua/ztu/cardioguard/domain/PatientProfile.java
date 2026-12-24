@@ -40,7 +40,7 @@ public class PatientProfile {
     private String biologicalSex;
 
     @Column(name = "alert_threshold", nullable = false)
-    private double alertThreshold = 0.70;
+    private double alertThreshold = 0.50;
 
     @Column(name = "created_at")
     private OffsetDateTime createdAt;

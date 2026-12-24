@@ -36,7 +36,7 @@ public final class TestFixtures {
                 new CardioguardProperties.Cors(
                         java.util.List.of("http://localhost:5173")
                 ),
-                new CardioguardProperties.Alert(0.35, 2, 0.45, 60L, 0.70),
+                new CardioguardProperties.Alert(0.35, 2, 0.45, 60L, 0.50),
                 new CardioguardProperties.Seed(
                         false,
                         "doctor@cardioguard.local",
