@@ -1,7 +1,11 @@
 {
   "config": "no_attention",
+  "variant": "B8",
+  "band_hz": [0.5, 8.0],
+  "f_high": 8.0,
+  "dataset_version": "split_v3_f8",
   "selected_before_test_evaluation": true,
-  "selection": "highest mean OOF selection score over seeds 42-46",
+  "selection": "user-approved promotion after 5-seed 1s continuous-noise confirmation vs B-ref",
   "seed": 42,
   "recipe": {
     "ema": true,
@@ -10,20 +14,32 @@
     "augmentation": true,
     "folds": 5,
     "epochs_budget": 20,
-    "chosen_epoch": 10,
+    "chosen_epoch": 6,
     "lr": 0.0003,
     "weight_decay": 0.001
   },
   "decision_rule": "noise override, then arrhythmia threshold, else Normal",
   "thresholds": {
-    "tau_arrhythmia": 0.1,
-    "tau_noise": 0.7,
-    "source": "seed 42 pooled OOF"
+    "tau_arrhythmia": 0.5,
+    "tau_noise": 0.5,
+    "source": "seed 42 pooled OOF (v3_f8)"
+  },
+  "alarm_defaults": {
+    "theta": 0.5,
+    "k_live": 2,
+    "event_merge_gap_seconds": 60
   },
   "split": "splits/split_v2.json",
-  "train_dataset_sha256": "a3d0ea76ff174dfe1ef4497b0c3de475f6cc2c0f880f746f7c09d16113795c04",
-  "test_dataset_sha256": "b8889780cd90b87b3e948bc12434aba7793ac7d4422aacc93a2c80f48316ec79",
-  "checkpoint_sha256": "3dde0e3fa9054c970ae03a07c4dad4228c70b98a0319d474d1575a0dbfd89a01",
+  "train_dataset": "data/processed/dataset_train_split_v3_f8.npz",
+  "train_dataset_sha256": "757aaa28a2b5e36dea4b46630fbe4d93302e1cf84d0e35db3418fcff0bfc4cd1",
+  "test_dataset": "data/processed/dataset_test_split_v3_f8.npz",
+  "test_dataset_sha256": "4030119cad4ffc7265f4352290b73fa1a0b96df5b0d06511011e3291058295cd",
+  "checkpoint_sha256": "7dd615857b3efcee2929c0a38efc54ce54ffd4c65e8a93226be75b2209bbfbd4",
   "onnx": "ai-dsp-service/models/cardio_cnn_lstm.onnx",
-  "onnx_sha256": "b491c913666b3f2dd997f823c2574620ff2bc5410036ef1be4ee13479d07dfb4"
+  "onnx_sha256": "978e4564be93f124579dda955bc0cfa357252767888892381decb67f4664b73c",
+  "previous_model_backup": {
+    "onnx": "ai-dsp-service/models/archive/cardio_cnn_lstm_bref_v2.onnx",
+    "onnx_sha256": "b491c913666b3f2dd997f823c2574620ff2bc5410036ef1be4ee13479d07dfb4",
+    "config": "docs/evaluation/archive/final_config_bref_v2.json"
+  }
 }

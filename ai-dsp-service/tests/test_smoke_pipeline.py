@@ -90,8 +90,9 @@ def test_deployed_model_is_final_config() -> None:
     info = engine.describe()
     assert info["split"] == "split_v2"
     assert info["attention"] is False
-    assert engine.tau_arrhythmia == pytest.approx(0.10)
-    assert engine.tau_noise == pytest.approx(0.70)
+    assert engine.tau_arrhythmia == pytest.approx(0.50)
+    assert engine.tau_noise == pytest.approx(0.50)
+    assert engine.f_high == pytest.approx(8.0)
 
     window = np.random.default_rng(0).normal(0.0, 1.0, size=(1, 1, 1000)).astype(
         np.float32
