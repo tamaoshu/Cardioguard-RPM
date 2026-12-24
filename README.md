@@ -70,4 +70,22 @@ Get-Content infra/postgres/migrations/2026_12_alert_events.sql -Raw | docker com
 
 Скрипт додає колонки `last_triggered_at`, `trigger_count`, `max_confidence`, заповнює їх для старих рядків і створює індекс `(patient_id, last_triggered_at DESC)`. Повторний запуск безпечний.
 
+## Повернення старої моделі (Rollback)
+
+Резервна копія попередньої робочої моделі `B-ref` зберігається в репозиторії:
+
+- ONNX: `ai-dsp-service/models/archive/cardio_cnn_lstm_bref_v2.onnx` (SHA-256 `b491c913666b3f2dd997f823c2574620ff2bc5410036ef1be4ee13479d07dfb4`)
+- Конфіг: `docs/evaluation/archive/final_config_bref_v2.json`
+
+Швидкий відкат (PowerShell, без видалення Docker-томів):
+
+```powershell
+Copy-Item -Force ai-dsp-service/models/archive/cardio_cnn_lstm_bref_v2.onnx ai-dsp-service/models/cardio_cnn_lstm.onnx
+Copy-Item -Force docs/evaluation/archive/final_config_bref_v2.json docs/evaluation/final_config.json
+# У .env задайте ALERT_DEFAULT_THRESHOLD=0.70 (або виконайте git revert 6f0fe44 9fa5b99)
+docker compose up -d --build ai-dsp-service core-service frontend-client
+```
+
+Детальні кроки (включно зі зворотним SQL для `patient_profiles.alert_threshold`) — у [`docs/evaluation/alarm_events_and_band.md`](docs/evaluation/alarm_events_and_band.md).
+
 Детальніше про API-контракт – у [`docs/api/openapi.yaml`](docs/api/openapi.yaml).
