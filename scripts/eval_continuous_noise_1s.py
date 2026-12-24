@@ -371,11 +371,20 @@ def run_continuous_noise(
     track_rows: list[dict[str, object]] = []
     alarm_rows: list[dict[str, object]] = []
 
-    # Per-patient arrays for paired bootstrap (overall pure noise & alarm false events in noise)
+    # Per-patient arrays for paired bootstrap (overall pure noise & alarm false events in noise / full stream)
+    groups_all = sorted(meta["patient_group"].astype(str).unique())
+    gidx_all = {g: i for i, g in enumerate(groups_all)}
+    mg_all = len(groups_all)
     groups_noise = sorted(meta.loc[pure_mask, "patient_group"].astype(str).unique())
     gidx_noise = {g: i for i, g in enumerate(groups_noise)}
     mg_n = len(groups_noise)
     pg_all = meta["patient_group"].astype(str).to_numpy()
+    hours_total_by_group = np.zeros(mg_all, dtype=np.float64)
+    for g in groups_all:
+        hours_total_by_group[gidx_all[g]] = float((pg_all == g).sum()) / 3600.0
+    hours_noise_by_group = np.zeros(mg_n, dtype=np.float64)
+    for g in groups_noise:
+        hours_noise_by_group[gidx_noise[g]] = float((pure_mask & (pg_all == g)).sum()) / 3600.0
 
     win_boot_stats: dict[str, dict[int, dict[str, np.ndarray]]] = {v[0]: {} for v in variants}
     alarm_boot_stats: dict[tuple[str, str], dict[int, dict[str, np.ndarray]]] = {}
@@ -384,6 +393,7 @@ def run_continuous_noise(
         own_th, own_kl = own_points[variant]
         alarm_configs = [
             ("live_theta0.70_Kl2", 0.70, 2),
+            ("candidate_theta0.50_Kl2", 0.50, 2),
             ("dur_theta0.70_Kl3", 0.70, 3),
             ("oof_opt_duration_matched", own_th, own_kl),
         ]
@@ -453,9 +463,9 @@ def run_continuous_noise(
                 n_ep = 0
                 n_det = 0
                 fe_noise_g = np.zeros(mg_n, dtype=np.float64)
-                nh_g = np.zeros(mg_n, dtype=np.float64)
-                for g in groups_noise:
-                    nh_g[gidx_noise[g]] = float((pure_mask & (pg_all == g)).sum()) / 3600.0
+                fe_total_g = np.zeros(mg_all, dtype=np.float64)
+                ep_total_g = np.zeros(mg_all, dtype=np.float64)
+                ep_det_g = np.zeros(mg_all, dtype=np.float64)
 
                 for rid, idx in rec_slices:
                     bundle, a_in_c = _replay_1s(
@@ -465,23 +475,40 @@ def run_continuous_noise(
                         theta=th,
                         k_live=k_live,
                     )
-                    n_ep += len(bundle.episodes)
-                    for ep in bundle.episodes:
-                        if any(ep.start_idx <= a.trigger_pos <= ep.end_idx for a in bundle.alerts):
-                            n_det += 1
+                    rec_ep = len(bundle.episodes)
+                    rec_det = sum(
+                        1
+                        for ep in bundle.episodes
+                        if any(ep.start_idx <= a.trigger_pos <= ep.end_idx for a in bundle.alerts)
+                    )
+                    n_ep += rec_ep
+                    n_det += rec_det
                     noise_trig += sum(1 for flag in a_in_c if flag)
                     events = group_alert_events(bundle.alerts, merge_gap_sec=DEFAULT_MERGE_GAP_SEC)
-                    total_fe += sum(1 for ev in events if ev.is_false)
+                    rec_fe_total = sum(1 for ev in events if ev.is_false)
+                    total_fe += rec_fe_total
                     # Event counts as occurring inside continuous noise if it is false AND its first trigger lies inside continuous noise
                     trig_flag_by_pos = {a.trigger_pos: flag for a, flag in zip(bundle.alerts, a_in_c)}
                     ev_in_noise = sum(
                         1 for ev in events if ev.is_false and trig_flag_by_pos.get(ev.start_pos, False)
                     )
                     noise_fe += ev_in_noise
+                    if str(rid) in gidx_all:
+                        ai = gidx_all[str(rid)]
+                        ep_total_g[ai] += float(rec_ep)
+                        ep_det_g[ai] += float(rec_det)
+                        fe_total_g[ai] += float(rec_fe_total)
                     if str(rid) in gidx_noise:
                         fe_noise_g[gidx_noise[str(rid)]] += float(ev_in_noise)
 
-                alarm_boot_stats[(variant, cname)][s] = {"fe_noise": fe_noise_g, "hours": nh_g}
+                alarm_boot_stats[(variant, cname)][s] = {
+                    "fe_noise": fe_noise_g,
+                    "hours": hours_noise_by_group,
+                    "fe_total": fe_total_g,
+                    "hours_total": hours_total_by_group,
+                    "ep_total": ep_total_g,
+                    "ep_det": ep_det_g,
+                }
                 alarm_rows.append(
                     {
                         "variant": variant,
@@ -559,7 +586,131 @@ def run_continuous_noise(
                 }
             )
 
+    # Deployment confirmation: B8 (theta=0.50, K_live=2) vs B-ref (theta=0.70, K_live=2)
+    rng_all = np.random.default_rng(BOOTSTRAP_SEED)
+    draws_all = [
+        np.bincount(rng_all.integers(0, mg_all, size=mg_all), minlength=mg_all).astype(np.float64)
+        for _ in range(BOOTSTRAP_SAMPLES)
+    ]
+    ones_all = np.ones(mg_all, dtype=np.float64)
+    dep_a = ("B8", "candidate_theta0.50_Kl2")
+    dep_b = ("B_ref", "live_theta0.70_Kl2")
+    dep_label = "B8_0.50_Kl2_minus_B_ref_0.70_Kl2"
+    dep_boot: dict[str, dict[str, object]] = {}
+
+    for metric_name, num_key, den_key, d_list, w_ones, n_g in (
+        ("delta_episode_sensitivity", "ep_det", "ep_total", draws_all, ones_all, mg_all),
+        ("delta_total_false_events_per_hour", "fe_total", "hours_total", draws_all, ones_all, mg_all),
+        ("delta_noise_false_events_per_hour", "fe_noise", "hours", draws, ones, mg_n),
+    ):
+        pt_a = float(
+            np.mean(
+                [
+                    np.dot(w_ones, alarm_boot_stats[dep_a][s][num_key])
+                    / np.dot(w_ones, alarm_boot_stats[dep_a][s][den_key])
+                    for s in SEEDS
+                ]
+            )
+        )
+        pt_b = float(
+            np.mean(
+                [
+                    np.dot(w_ones, alarm_boot_stats[dep_b][s][num_key])
+                    / np.dot(w_ones, alarm_boot_stats[dep_b][s][den_key])
+                    for s in SEEDS
+                ]
+            )
+        )
+        diffs = []
+        for cnt_d in d_list:
+            den_a = float(np.dot(cnt_d, alarm_boot_stats[dep_a][SEEDS[0]][den_key]))
+            den_b = float(np.dot(cnt_d, alarm_boot_stats[dep_b][SEEDS[0]][den_key]))
+            if den_a <= 0.0 or den_b <= 0.0:
+                continue
+            ma = np.mean(
+                [
+                    np.dot(cnt_d, alarm_boot_stats[dep_a][s][num_key])
+                    / np.dot(cnt_d, alarm_boot_stats[dep_a][s][den_key])
+                    for s in SEEDS
+                ]
+            )
+            mb = np.mean(
+                [
+                    np.dot(cnt_d, alarm_boot_stats[dep_b][s][num_key])
+                    / np.dot(cnt_d, alarm_boot_stats[dep_b][s][den_key])
+                    for s in SEEDS
+                ]
+            )
+            diffs.append(ma - mb)
+        lo, hi = np.quantile(diffs, [0.025, 0.975])
+        row = {
+            "comparison": dep_label,
+            "metric": metric_name,
+            "config": "deploy_B8_0.50_Kl2_vs_B_ref_0.70_Kl2",
+            "n_patient_groups": n_g,
+            "n_boot": int(len(diffs)),
+            "val_a": pt_a,
+            "val_b": pt_b,
+            "point_estimate": pt_a - pt_b,
+            "ci_low_95": float(lo),
+            "ci_high_95": float(hi),
+            "includes_null": bool(lo <= 0.0 <= hi),
+        }
+        boot_rows.append(row)
+        dep_boot[metric_name] = row
+
     pd.DataFrame(boot_rows).to_csv(out_dir / "noise_bootstrap.csv", index=False)
+
+    alarm_df = pd.DataFrame(alarm_rows)
+    b8_dep = alarm_df[(alarm_df["variant"] == "B8") & (alarm_df["config"] == "candidate_theta0.50_Kl2")].sort_values("seed")
+    bref_dep = alarm_df[(alarm_df["variant"] == "B_ref") & (alarm_df["config"] == "live_theta0.70_Kl2")].sort_values("seed")
+    mean_sens_b8 = float(b8_dep["episode_sensitivity"].mean())
+    mean_sens_bref = float(bref_dep["episode_sensitivity"].mean())
+    mean_sens_diff = mean_sens_b8 - mean_sens_bref
+
+    def _agg(df: pd.DataFrame) -> dict[str, dict[str, float]]:
+        out: dict[str, dict[str, float]] = {}
+        for col in ("episode_sensitivity", "total_false_events_per_hour", "noise_false_events_per_hour", "total_false_events", "noise_false_events"):
+            out[col] = {
+                "mean": float(df[col].mean()),
+                "std": float(df[col].std(ddof=1)) if len(df) > 1 else 0.0,
+            }
+        return out
+
+    deploy_payload = {
+        "comparison": "B8 (theta=0.50, K_live=2) vs B_ref (theta=0.70, K_live=2)",
+        "seeds": list(SEEDS),
+        "n_patient_groups_all": mg_all,
+        "n_patient_groups_noise": mg_n,
+        "bootstrap_samples": BOOTSTRAP_SAMPLES,
+        "bootstrap_seed": BOOTSTRAP_SEED,
+        "per_seed": {
+            "B8_0.50_Kl2": b8_dep[["seed", "episode_sensitivity", "total_false_events_per_hour", "noise_false_events_per_hour", "total_false_events", "noise_false_events"]].to_dict(orient="records"),
+            "B_ref_0.70_Kl2": bref_dep[["seed", "episode_sensitivity", "total_false_events_per_hour", "noise_false_events_per_hour", "total_false_events", "noise_false_events"]].to_dict(orient="records"),
+        },
+        "summary": {
+            "B8_0.50_Kl2": _agg(b8_dep),
+            "B_ref_0.70_Kl2": _agg(bref_dep),
+        },
+        "bootstrap": dep_boot,
+        "mean_sensitivity_diff": mean_sens_diff,
+        "sensitivity_gate_threshold": -0.03,
+        "sensitivity_gate_pass": bool(mean_sens_diff >= -0.03),
+    }
+    (out_dir / "deploy_point_comparison.json").write_text(
+        json.dumps(deploy_payload, indent=2) + "\n", encoding="utf-8"
+    )
+    logger.info(
+        "Deploy check B8(0.50,K2) vs B-ref(0.70,K2): sens %.4f vs %.4f (diff %+.4f, gate=%s), total FE/h %.3f vs %.3f, noise FE/h %.3f vs %.3f",
+        mean_sens_b8,
+        mean_sens_bref,
+        mean_sens_diff,
+        "PASS" if mean_sens_diff >= -0.03 else "FAIL",
+        float(b8_dep["total_false_events_per_hour"].mean()),
+        float(bref_dep["total_false_events_per_hour"].mean()),
+        float(b8_dep["noise_false_events_per_hour"].mean()),
+        float(bref_dep["noise_false_events_per_hour"].mean()),
+    )
 
     summary = {
         "rule_file": "docs/evaluation/band_operating_point_rule.md",
