@@ -31,6 +31,12 @@ THETA_GRID: tuple[float, ...] = (0.5, 0.6, 0.7, 0.8)
 K_GRID: tuple[int, ...] = (1, 2, 3)
 SQI_MODES: tuple[str, ...] = ("none", "pre_filter_ksqi")
 REPORT_SOURCES: tuple[str, ...] = ("all", "AFDB", "MIT-BIH")
+DEFAULT_MERGE_GAP_SEC: float = 60.0
+BOOTSTRAP_SAMPLES_DEFAULT: int = 1000
+BOOTSTRAP_SEED_DEFAULT: int = 20261212
+BASELINE_THETA: float = 0.70
+BASELINE_K: int = 2
+BASELINE_SQI_MODE: str = "none"
 
 DEFAULT_OUT = Path("results_new/alarms")
 DEFAULT_SELECTION_RULE = Path("docs/evaluation/alarm_selection_rule.md")
@@ -107,6 +113,22 @@ class AlertEvent:
     trigger_pos: int
     t_alert_sec: float
     in_episode: bool
+    segment_id: int = 0
+
+
+@dataclass(frozen=True)
+class GroupedAlertEvent:
+    record_id: int
+    segment_id: int
+    triggers: tuple[AlertEvent, ...]
+    start_pos: int
+    end_pos: int
+    t_start_sec: float
+    t_last_sec: float
+    duration_sec: float
+    trigger_count: int
+    is_false: bool
+    started_before_and_covered_episode: bool
 
 
 @dataclass(frozen=True)
@@ -189,6 +211,7 @@ def replay_record(
 
     alerts: list[AlertEvent] = []
     streak = 0
+    segment_id = 0
     prev_start: int | None = None
     prev_fs: int | None = None
 
@@ -198,6 +221,7 @@ def replay_record(
         if prev_start is not None and prev_fs is not None:
             if fs != prev_fs or start != prev_start + expected_step_orig(fs):
                 streak = 0
+                segment_id += 1
         risk = classify_risk_session4(
             p_ord[pos],
             predicted_noise=noise_ord[pos],
@@ -213,7 +237,7 @@ def replay_record(
                 t_alert = float(start) / float(max(fs, 1)) + float(window_sec)
                 in_ep = int(episode_membership[pos]) >= 0
                 alerts.append(
-                    AlertEvent(record_id, pos, t_alert, in_ep)
+                    AlertEvent(record_id, pos, t_alert, in_ep, segment_id=segment_id)
                 )
                 streak = 0
         else:
@@ -292,6 +316,92 @@ def summarize_replay(
     }
 
 
+def group_alert_events(
+    alerts: Sequence[AlertEvent],
+    *,
+    merge_gap_sec: float = DEFAULT_MERGE_GAP_SEC,
+) -> list[GroupedAlertEvent]:
+    if merge_gap_sec < 0.0:
+        raise ValueError(f"merge_gap_sec must be >= 0, got {merge_gap_sec}")
+    if not alerts:
+        return []
+
+    groups: list[list[AlertEvent]] = []
+    for alert in alerts:
+        if not groups:
+            groups.append([alert])
+            continue
+        prev = groups[-1][-1]
+        same_stream = (
+            alert.record_id == prev.record_id and alert.segment_id == prev.segment_id
+        )
+        dt = float(alert.t_alert_sec - prev.t_alert_sec)
+        if same_stream and 0.0 <= dt <= float(merge_gap_sec) + 1e-9:
+            groups[-1].append(alert)
+        else:
+            groups.append([alert])
+
+    events: list[GroupedAlertEvent] = []
+    for triggers in groups:
+        first = triggers[0]
+        last = triggers[-1]
+        any_in_ep = any(a.in_episode for a in triggers)
+        events.append(
+            GroupedAlertEvent(
+                record_id=first.record_id,
+                segment_id=first.segment_id,
+                triggers=tuple(triggers),
+                start_pos=first.trigger_pos,
+                end_pos=last.trigger_pos,
+                t_start_sec=float(first.t_alert_sec),
+                t_last_sec=float(last.t_alert_sec),
+                duration_sec=float(last.t_alert_sec - first.t_alert_sec),
+                trigger_count=len(triggers),
+                is_false=not any_in_ep,
+                started_before_and_covered_episode=(not first.in_episode) and any_in_ep,
+            )
+        )
+    return events
+
+
+def summarize_event_replay(
+    bundles: Sequence[ReplayBundle],
+    *,
+    k: int,
+    merge_gap_sec: float = DEFAULT_MERGE_GAP_SEC,
+    step_sec: float = STEP_SEC,
+) -> dict[str, float | int]:
+    base = summarize_replay(bundles, k=k, step_sec=step_sec)
+    events = [
+        ev
+        for b in bundles
+        for ev in group_alert_events(b.alerts, merge_gap_sec=merge_gap_sec)
+    ]
+    n_events = len(events)
+    n_false_events = sum(1 for ev in events if ev.is_false)
+    n_true_events = n_events - n_false_events
+    n_started_before = sum(1 for ev in events if ev.started_before_and_covered_episode)
+    false_duration = float(sum(ev.duration_sec for ev in events if ev.is_false))
+    hours = float(base["hours"])
+    n_episodes = int(base["n_episodes"])
+    false_events_per_hour = (
+        float(n_false_events / hours) if np.isfinite(hours) and hours > 0 else float("nan")
+    )
+    events_per_ep = float(n_true_events / n_episodes) if n_episodes else float("nan")
+
+    return {
+        **base,
+        "merge_gap_sec": float(merge_gap_sec),
+        "n_events": n_events,
+        "n_true_events": n_true_events,
+        "n_false_events": n_false_events,
+        "false_events_per_hour": false_events_per_hour,
+        "events_per_episode": events_per_ep,
+        "false_events_total_duration_sec": false_duration,
+        "n_events_started_before_episode": n_started_before,
+    }
+
+
 def load_ksqi_threshold(alignment_path: Path) -> float:
     data = json.loads(alignment_path.read_text(encoding="utf-8"))
     return float(data["ksqi_youden_threshold_oof"])
@@ -310,19 +420,30 @@ def verify_alignment(windows: pd.DataFrame, preds: pd.DataFrame, *, label: str) 
         raise ValueError(f"{label}: record_id mismatch vs predictions parquet")
 
 
-def prepare_frame(windows: pd.DataFrame, *, ksqi_threshold: float) -> pd.DataFrame:
+def prepare_frame(
+    windows: pd.DataFrame,
+    *,
+    ksqi_threshold: float | None = None,
+    tau_arr: float = TAU_ARR_FINAL,
+    tau_noise: float = TAU_NOISE_FINAL,
+) -> pd.DataFrame:
     frame = windows.copy()
     frame["source"] = [record_source(int(r)) for r in frame["record_id"]]
     noise = predicted_noise_mask(
         frame["p_normal"].to_numpy(),
         frame["p_arr"].to_numpy(),
         frame["p_noise"].to_numpy(),
+        tau_arr=tau_arr,
+        tau_noise=tau_noise,
     )
     frame["predicted_noise"] = noise
-    frame["sqi_mapped"] = [
-        mapped_ksqi_score(float(v), threshold=ksqi_threshold)
-        for v in frame["sqi_c_ksqi"].to_numpy(dtype=np.float64)
-    ]
+    if ksqi_threshold is not None and "sqi_c_ksqi" in frame.columns:
+        frame["sqi_mapped"] = [
+            mapped_ksqi_score(float(v), threshold=ksqi_threshold)
+            for v in frame["sqi_c_ksqi"].to_numpy(dtype=np.float64)
+        ]
+    else:
+        frame["sqi_mapped"] = np.ones(len(frame), dtype=np.float64)
     return frame
 
 
@@ -383,6 +504,299 @@ def evaluate_grid_on_frame(
                     }
                 )
     return pd.DataFrame(rows)
+
+
+def replay_bundles_for_frame(
+    frame: pd.DataFrame,
+    *,
+    theta: float,
+    k: int,
+    sqi_mode: str = BASELINE_SQI_MODE,
+    step_sec: float = STEP_SEC,
+) -> tuple[list[str], list[ReplayBundle]]:
+    sqi_barrier = sqi_mode == "pre_filter_ksqi"
+    patient_groups: list[str] = []
+    bundles: list[ReplayBundle] = []
+    for rid, group in frame.groupby("record_id", sort=False):
+        g = group.sort_values("window_start", kind="mergesort")
+        pg = (
+            str(g["patient_group"].iloc[0])
+            if "patient_group" in g.columns
+            else decode_record(int(rid)).patient_group
+        )
+        sqi_vals = (
+            g["sqi_mapped"].to_numpy(dtype=np.float64)
+            if sqi_barrier
+            else np.ones(len(g), dtype=np.float64)
+        )
+        bundles.append(
+            replay_record(
+                int(rid),
+                g["window_start"].tolist(),
+                g["fs"].tolist(),
+                g["y_true"].tolist(),
+                g["p_arr"].tolist(),
+                g["predicted_noise"].tolist(),
+                sqi_vals.tolist(),
+                k=int(k),
+                theta=float(theta),
+                sqi_barrier=sqi_barrier,
+            )
+        )
+        patient_groups.append(pg)
+    return patient_groups, bundles
+
+
+def evaluate_event_grid_on_frame(
+    frame: pd.DataFrame,
+    *,
+    split: str,
+    source: str,
+    thetas: Sequence[float] = THETA_GRID,
+    ks: Sequence[int] = K_GRID,
+    sqi_modes: Sequence[str] = (BASELINE_SQI_MODE,),
+    merge_gap_sec: float = DEFAULT_MERGE_GAP_SEC,
+    step_sec: float = STEP_SEC,
+) -> pd.DataFrame:
+    subset = filter_source(frame, source)
+    rows: list[dict[str, object]] = []
+    for theta in thetas:
+        for k in ks:
+            for sqi_mode in sqi_modes:
+                _, bundles = replay_bundles_for_frame(
+                    subset,
+                    theta=float(theta),
+                    k=int(k),
+                    sqi_mode=sqi_mode,
+                    step_sec=step_sec,
+                )
+                stats = summarize_event_replay(
+                    bundles,
+                    k=int(k),
+                    merge_gap_sec=merge_gap_sec,
+                    step_sec=step_sec,
+                )
+                rows.append(
+                    {
+                        "split": split,
+                        "source": source,
+                        "theta": float(theta),
+                        "k": int(k),
+                        "sqi_mode": sqi_mode,
+                        **stats,
+                    }
+                )
+    return pd.DataFrame(rows)
+
+
+def select_event_operating_point(
+    oof_all: pd.DataFrame,
+    *,
+    baseline_theta: float = BASELINE_THETA,
+    baseline_k: int = BASELINE_K,
+    baseline_sqi_mode: str = BASELINE_SQI_MODE,
+    rule_file: Path = DEFAULT_SELECTION_RULE,
+) -> dict[str, object]:
+    grid = oof_all.loc[
+        (oof_all["split"] == "oof") & (oof_all["source"] == "all")
+    ].copy()
+    if grid.empty:
+        raise ValueError("No OOF/all rows for event operating-point selection")
+
+    base_rows = grid.loc[
+        (np.isclose(grid["theta"].astype(float), float(baseline_theta)))
+        & (grid["k"].astype(int) == int(baseline_k))
+        & (grid["sqi_mode"] == baseline_sqi_mode)
+    ]
+    if base_rows.empty:
+        raise ValueError(
+            f"Baseline point (theta={baseline_theta}, k={baseline_k}, "
+            f"sqi_mode={baseline_sqi_mode}) missing from OOF grid"
+        )
+    base = base_rows.iloc[0]
+    base_sens = float(base["episode_sensitivity"])
+
+    candidates = grid.loc[grid["episode_sensitivity"] >= base_sens - 1e-12].copy()
+    ranked = candidates.sort_values(
+        by=["false_events_per_hour", "episode_sensitivity", "k", "theta"],
+        ascending=[True, False, True, False],
+        kind="mergesort",
+    )
+    chosen = ranked.iloc[0]
+
+    return {
+        "selected": True,
+        "selection_split": "oof",
+        "selection_source": "all",
+        "rule_file": str(rule_file),
+        "merge_gap_sec": float(chosen["merge_gap_sec"]),
+        "baseline": {
+            "theta": float(baseline_theta),
+            "k": int(baseline_k),
+            "sqi_mode": baseline_sqi_mode,
+            "oof_episode_sensitivity": base_sens,
+            "oof_false_alerts_per_hour": float(base["false_alerts_per_hour"]),
+            "oof_false_events_per_hour": float(base["false_events_per_hour"]),
+            "oof_n_alerts": int(base["n_alerts"]),
+            "oof_n_events": int(base["n_events"]),
+        },
+        "theta": float(chosen["theta"]),
+        "k": int(chosen["k"]),
+        "sqi_mode": str(chosen["sqi_mode"]),
+        "oof_episode_sensitivity": float(chosen["episode_sensitivity"]),
+        "oof_false_alerts_per_hour": float(chosen["false_alerts_per_hour"]),
+        "oof_false_events_per_hour": float(chosen["false_events_per_hour"]),
+        "oof_n_alerts": int(chosen["n_alerts"]),
+        "oof_n_events": int(chosen["n_events"]),
+        "oof_events_per_episode": float(chosen["events_per_episode"]),
+        "oof_latency_median_sec": float(chosen["latency_median_sec"]),
+        "oof_latency_p90_sec": float(chosen["latency_p90_sec"]),
+        "oof_false_events_total_duration_sec": float(
+            chosen["false_events_total_duration_sec"]
+        ),
+        "oof_n_events_started_before_episode": int(
+            chosen["n_events_started_before_episode"]
+        ),
+    }
+
+
+def _bundle_group_stats(
+    patient_groups: Sequence[str],
+    bundles: Sequence[ReplayBundle],
+    groups: Sequence[str],
+    *,
+    merge_gap_sec: float,
+    step_sec: float,
+) -> dict[str, np.ndarray]:
+    idx = {g: i for i, g in enumerate(groups)}
+    m = len(groups)
+    n_ep = np.zeros(m, dtype=np.float64)
+    n_det = np.zeros(m, dtype=np.float64)
+    n_fa = np.zeros(m, dtype=np.float64)
+    n_fe = np.zeros(m, dtype=np.float64)
+    hours = np.zeros(m, dtype=np.float64)
+    for pg, bundle in zip(patient_groups, bundles):
+        gi = idx[pg]
+        hours[gi] += (bundle.n_windows * float(step_sec)) / 3600.0
+        n_ep[gi] += len(bundle.episodes)
+        for ep in bundle.episodes:
+            if any(ep.start_idx <= a.trigger_pos <= ep.end_idx for a in bundle.alerts):
+                n_det[gi] += 1.0
+        n_fa[gi] += sum(1 for a in bundle.alerts if not a.in_episode)
+        events = group_alert_events(bundle.alerts, merge_gap_sec=merge_gap_sec)
+        n_fe[gi] += sum(1 for ev in events if ev.is_false)
+    return {
+        "n_episodes": n_ep,
+        "n_detected": n_det,
+        "n_false_alerts": n_fa,
+        "n_false_events": n_fe,
+        "hours": hours,
+    }
+
+
+def bootstrap_event_comparison(
+    frame: pd.DataFrame,
+    *,
+    cand_theta: float,
+    cand_k: int,
+    base_theta: float = BASELINE_THETA,
+    base_k: int = BASELINE_K,
+    sqi_mode: str = BASELINE_SQI_MODE,
+    merge_gap_sec: float = DEFAULT_MERGE_GAP_SEC,
+    step_sec: float = STEP_SEC,
+    n_boot: int = BOOTSTRAP_SAMPLES_DEFAULT,
+    seed: int = BOOTSTRAP_SEED_DEFAULT,
+    split: str = "oof",
+    source: str = "all",
+    cand_frame: pd.DataFrame | None = None,
+    label: str = "cand_vs_base",
+) -> list[dict[str, object]]:
+    base_pg, base_bundles = replay_bundles_for_frame(
+        frame, theta=base_theta, k=base_k, sqi_mode=sqi_mode, step_sec=step_sec
+    )
+    other_frame = cand_frame if cand_frame is not None else frame
+    cand_pg, cand_bundles = replay_bundles_for_frame(
+        other_frame, theta=cand_theta, k=cand_k, sqi_mode=sqi_mode, step_sec=step_sec
+    )
+    groups = sorted(set(base_pg) | set(cand_pg))
+    base_g = _bundle_group_stats(
+        base_pg, base_bundles, groups, merge_gap_sec=merge_gap_sec, step_sec=step_sec
+    )
+    cand_g = _bundle_group_stats(
+        cand_pg, cand_bundles, groups, merge_gap_sec=merge_gap_sec, step_sec=step_sec
+    )
+
+    def _ratio(num: float, den: float) -> float:
+        return float(num / den) if den > 0 else float("nan")
+
+    base_sens_pt = _ratio(float(base_g["n_detected"].sum()), float(base_g["n_episodes"].sum()))
+    cand_sens_pt = _ratio(float(cand_g["n_detected"].sum()), float(cand_g["n_episodes"].sum()))
+    base_fa_pt = _ratio(float(base_g["n_false_alerts"].sum()), float(base_g["hours"].sum()))
+    cand_fa_pt = _ratio(float(cand_g["n_false_alerts"].sum()), float(cand_g["hours"].sum()))
+    base_fe_pt = _ratio(float(base_g["n_false_events"].sum()), float(base_g["hours"].sum()))
+    cand_fe_pt = _ratio(float(cand_g["n_false_events"].sum()), float(cand_g["hours"].sum()))
+
+    rng = np.random.default_rng(seed)
+    m = len(groups)
+    d_sens = np.empty(n_boot, dtype=np.float64)
+    d_fa = np.empty(n_boot, dtype=np.float64)
+    d_fe = np.empty(n_boot, dtype=np.float64)
+    r_fe = np.empty(n_boot, dtype=np.float64)
+    for b in range(n_boot):
+        counts = np.bincount(rng.integers(0, m, size=m), minlength=m).astype(np.float64)
+        b_ep = float(np.dot(counts, base_g["n_episodes"]))
+        c_ep = float(np.dot(counts, cand_g["n_episodes"]))
+        b_h = float(np.dot(counts, base_g["hours"]))
+        c_h = float(np.dot(counts, cand_g["hours"]))
+        b_sens = _ratio(float(np.dot(counts, base_g["n_detected"])), b_ep)
+        c_sens = _ratio(float(np.dot(counts, cand_g["n_detected"])), c_ep)
+        b_fa = _ratio(float(np.dot(counts, base_g["n_false_alerts"])), b_h)
+        c_fa = _ratio(float(np.dot(counts, cand_g["n_false_alerts"])), c_h)
+        b_fe = _ratio(float(np.dot(counts, base_g["n_false_events"])), b_h)
+        c_fe = _ratio(float(np.dot(counts, cand_g["n_false_events"])), c_h)
+        d_sens[b] = c_sens - b_sens
+        d_fa[b] = c_fa - b_fa
+        d_fe[b] = c_fe - b_fe
+        r_fe[b] = _ratio(c_fe, b_fe)
+
+    specs = (
+        ("delta_episode_sensitivity", cand_sens_pt - base_sens_pt, d_sens, 0.0),
+        ("delta_false_events_per_hour", cand_fe_pt - base_fe_pt, d_fe, 0.0),
+        ("ratio_false_events_per_hour", _ratio(cand_fe_pt, base_fe_pt), r_fe, 1.0),
+        ("delta_false_alerts_per_hour", cand_fa_pt - base_fa_pt, d_fa, 0.0),
+    )
+    rows: list[dict[str, object]] = []
+    for metric, pt, arr, null_val in specs:
+        finite = arr[np.isfinite(arr)]
+        if finite.size:
+            ci_lo, ci_hi = np.quantile(finite, [0.025, 0.975])
+            boot_mean = float(np.mean(finite))
+            includes_null = bool(ci_lo <= null_val <= ci_hi)
+        else:
+            ci_lo = ci_hi = boot_mean = float("nan")
+            includes_null = True
+        rows.append(
+            {
+                "comparison": label,
+                "split": split,
+                "source": source,
+                "n_patient_groups": m,
+                "n_boot": int(n_boot),
+                "seed": int(seed),
+                "metric": metric,
+                "point_estimate": float(pt),
+                "bootstrap_mean": boot_mean,
+                "ci_low_95": float(ci_lo),
+                "ci_high_95": float(ci_hi),
+                "includes_null": includes_null,
+                "base_theta": float(base_theta),
+                "base_k": int(base_k),
+                "cand_theta": float(cand_theta),
+                "cand_k": int(cand_k),
+                "merge_gap_sec": float(merge_gap_sec),
+            }
+        )
+    return rows
 
 
 def select_operating_point(oof_all: pd.DataFrame) -> dict[str, object]:
@@ -726,6 +1140,22 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     p.add_argument("--alignment", type=Path, default=DEFAULT_KSQI_ALIGNMENT)
+    p.add_argument(
+        "--event-mode",
+        action="store_true",
+        help="Run event-grouped alarm grid evaluation and paired patient bootstrap.",
+    )
+    p.add_argument("--merge-gap-sec", type=float, default=DEFAULT_MERGE_GAP_SEC)
+    p.add_argument(
+        "--sqi-modes",
+        nargs="+",
+        default=list(SQI_MODES),
+        choices=list(SQI_MODES),
+    )
+    p.add_argument("--tau-arr", type=float, default=TAU_ARR_FINAL)
+    p.add_argument("--tau-noise", type=float, default=TAU_NOISE_FINAL)
+    p.add_argument("--bootstrap-samples", type=int, default=BOOTSTRAP_SAMPLES_DEFAULT)
+    p.add_argument("--bootstrap-seed", type=int, default=BOOTSTRAP_SEED_DEFAULT)
     return p.parse_args()
 
 
@@ -742,8 +1172,10 @@ def main() -> None:
             f"Selection rule must exist before evaluation: {args.selection_rule}"
         )
 
-    ksqi_thr = load_ksqi_threshold(args.alignment)
-    logger.info("kSQI Youden threshold (OOF): %s", ksqi_thr)
+    need_ksqi = "pre_filter_ksqi" in args.sqi_modes
+    ksqi_thr = load_ksqi_threshold(args.alignment) if need_ksqi else None
+    if ksqi_thr is not None:
+        logger.info("kSQI Youden threshold (OOF): %s", ksqi_thr)
 
     oof_windows = pd.read_parquet(args.windows_oof)
     test_windows = pd.read_parquet(args.windows_test)
@@ -752,8 +1184,105 @@ def main() -> None:
     if len(test_windows) != 29078:
         raise ValueError(f"Expected 29078 test windows, got {len(test_windows)}")
 
-    oof = prepare_frame(oof_windows, ksqi_threshold=ksqi_thr)
-    test = prepare_frame(test_windows, ksqi_threshold=ksqi_thr)
+    oof = prepare_frame(
+        oof_windows,
+        ksqi_threshold=ksqi_thr,
+        tau_arr=args.tau_arr,
+        tau_noise=args.tau_noise,
+    )
+    test = prepare_frame(
+        test_windows,
+        ksqi_threshold=ksqi_thr,
+        tau_arr=args.tau_arr,
+        tau_noise=args.tau_noise,
+    )
+
+    if args.event_mode:
+        sqi_modes = tuple(args.sqi_modes)
+        if not args.event_mode or sqi_modes == SQI_MODES:
+            sqi_modes = (BASELINE_SQI_MODE,)
+        logger.info(
+            "Evaluating OOF event grid (merge_gap=%.1fs, sqi=%s)...",
+            args.merge_gap_sec,
+            sqi_modes,
+        )
+        oof_metrics = pd.concat(
+            [
+                evaluate_event_grid_on_frame(
+                    oof,
+                    split="oof",
+                    source=source,
+                    sqi_modes=sqi_modes,
+                    merge_gap_sec=args.merge_gap_sec,
+                )
+                for source in REPORT_SOURCES
+            ],
+            ignore_index=True,
+        )
+        operating = select_event_operating_point(
+            oof_metrics,
+            baseline_theta=BASELINE_THETA,
+            baseline_k=BASELINE_K,
+            baseline_sqi_mode=BASELINE_SQI_MODE,
+            rule_file=args.selection_rule,
+        )
+        op_path = out / "operating_point_events.json"
+        op_path.write_text(
+            json.dumps(operating, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        logger.info(
+            "Wrote %s (selected theta=%.2f K=%d)",
+            op_path,
+            operating["theta"],
+            operating["k"],
+        )
+
+        logger.info("Evaluating TEST event grid (confirmation only)...")
+        test_metrics = pd.concat(
+            [
+                evaluate_event_grid_on_frame(
+                    test,
+                    split="test",
+                    source=source,
+                    sqi_modes=sqi_modes,
+                    merge_gap_sec=args.merge_gap_sec,
+                )
+                for source in REPORT_SOURCES
+            ],
+            ignore_index=True,
+        )
+        metrics = pd.concat([oof_metrics, test_metrics], ignore_index=True)
+        metrics_path = out / "event_metrics.csv"
+        metrics.to_csv(metrics_path, index=False)
+        logger.info("Wrote %s (%d rows)", metrics_path, len(metrics))
+
+        boot_rows: list[dict[str, object]] = []
+        cand_th = float(operating["theta"])
+        cand_k = int(operating["k"])
+        for split_name, frame in (("oof", oof), ("test", test)):
+            for source in REPORT_SOURCES:
+                sub = filter_source(frame, source)
+                boot_rows.extend(
+                    bootstrap_event_comparison(
+                        sub,
+                        cand_theta=cand_th,
+                        cand_k=cand_k,
+                        base_theta=BASELINE_THETA,
+                        base_k=BASELINE_K,
+                        sqi_mode=BASELINE_SQI_MODE,
+                        merge_gap_sec=args.merge_gap_sec,
+                        n_boot=args.bootstrap_samples,
+                        seed=args.bootstrap_seed,
+                        split=split_name,
+                        source=source,
+                        label=f"theta{cand_th:.2f}_K{cand_k}_vs_base_theta{BASELINE_THETA:.2f}_K{BASELINE_K}",
+                    )
+                )
+        boot_path = out / "bootstrap_events.csv"
+        pd.DataFrame(boot_rows).to_csv(boot_path, index=False)
+        logger.info("Wrote %s (%d rows)", boot_path, len(boot_rows))
+        return
 
     logger.info("Evaluating OOF grid (all + AFDB + MIT-BIH)...")
     oof_rows = []
