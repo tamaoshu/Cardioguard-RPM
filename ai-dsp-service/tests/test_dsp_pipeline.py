@@ -171,3 +171,32 @@ async def test_backpressure_drop_oldest() -> None:
     assert q.dropped_frames_total >= 1
     first = await q.get()
     assert first["n"] in {2, 3}
+
+
+@pytest.mark.asyncio
+async def test_wideband_model_f_high_keeps_sqi_and_hrv_on_8hz_reference() -> None:
+    """Широка смуга 0.5–40 Гц подається лише на tensor моделі; SQI та ЧСС/HRV лишаються на 0.5–8 Гц."""
+    t = np.arange(1400, dtype=np.float64) / 100.0
+    sig = np.sin(2.0 * np.pi * 1.2 * t) + 0.6 * np.sin(2.0 * np.pi * 22.0 * t)
+
+    buf_8 = ECGRingBuffer(model_f_high=8.0)
+    buf_40 = ECGRingBuffer(model_f_high=40.0)
+    await buf_8.append_samples(sig.tolist())
+    await buf_40.append_samples(sig.tolist())
+
+    res_8 = await buf_8.get_window_result()
+    res_40 = await buf_40.get_window_result()
+
+    assert res_8.sqi == pytest.approx(res_40.sqi)
+    assert res_8.metrics == res_40.metrics
+    assert np.array_equal(res_8.filtered_window, res_40.filtered_window)
+    assert not np.allclose(res_8.tensor, res_40.tensor)
+
+    freqs = np.fft.rfftfreq(WINDOW_SAMPLES, d=1.0 / 100.0)
+    win = np.hanning(WINDOW_SAMPLES)
+    p8 = np.abs(np.fft.rfft(res_8.tensor[0, 0] * win)) ** 2
+    p40 = np.abs(np.fft.rfft(res_40.tensor[0, 0] * win)) ** 2
+    hf8 = float(np.sum(p8[freqs > 15.0]) / np.sum(p8))
+    hf40 = float(np.sum(p40[freqs > 15.0]) / np.sum(p40))
+    assert hf8 < 1e-4
+    assert hf40 > 0.1

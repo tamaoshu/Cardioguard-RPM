@@ -37,6 +37,23 @@ def test_normalize_session_facts_glossary() -> None:
     assert facts["observed_span_min"] == 3.95
     assert "аритмія" in facts["dominant_class_ua"].lower()
 
+
+def test_soap_distinguishes_alert_events_and_trigger_counts() -> None:
+    from app.llm_assistant import facts_prompt_block
+
+    metrics = {
+        **SAMPLE,
+        "persisted_alert_count": 3,
+        "persisted_alert_trigger_count": 17,
+    }
+    facts = normalize_session_facts(metrics)
+    assert facts["persisted_alert_count"] == 3
+    assert facts["persisted_alert_trigger_count"] == 17
+    prompt = facts_prompt_block(facts)
+    assert "Події клінічних тривог у БД: 3 (сумарно спрацювань: 17)" in prompt
+    fallback = build_fallback_soap(metrics)
+    assert "Події клінічних тривог у БД: 3 (сумарно спрацювань: 17)" in fallback
+
 def test_fallback_soap_contains_sections_and_disclaimer() -> None:
     text = build_fallback_soap(SAMPLE)
     assert "S (Subjective):" in text

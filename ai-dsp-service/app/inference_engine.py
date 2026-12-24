@@ -20,8 +20,10 @@ NOISE_CLASS: Final[int] = 2
 # metadata_props tau_arrhythmia / tau_noise, використовуються вони.
 TAU_AFIB: Final[float] = 0.10
 NOISE_OVERRIDE_THRESHOLD: Final[float] = 0.70
+DEFAULT_F_HIGH: Final[float] = 8.0
 META_TAU_ARRHYTHMIA: Final[str] = "tau_arrhythmia"
 META_TAU_NOISE: Final[str] = "tau_noise"
+META_F_HIGH: Final[str] = "f_high"
 WINDOW_SHAPE: Final[tuple[int, int, int]] = (1, 1, 1000)
 ATTENTION_TIME_STEPS: Final[int] = 125
 
@@ -46,6 +48,20 @@ def _threshold_from_metadata(meta: dict[str, str], key: str, default: float) -> 
     value = float(raw)
     if not 0.0 <= value <= 1.0:
         raise ValueError(f"ONNX metadata {key}={raw!r} is outside [0, 1]")
+    return value
+
+
+def _f_high_from_metadata(
+    meta: dict[str, str],
+    key: str = META_F_HIGH,
+    default: float = DEFAULT_F_HIGH,
+) -> float:
+    raw = meta.get(key)
+    if raw is None:
+        return default
+    value = float(raw)
+    if not 0.5 < value < 50.0:
+        raise ValueError(f"ONNX metadata {key}={raw!r} must be in (0.5, 50.0) Hz")
     return value
 
 
@@ -113,6 +129,9 @@ class CardioInferenceEngine:
         self.tau_noise: float = _threshold_from_metadata(
             meta, META_TAU_NOISE, NOISE_OVERRIDE_THRESHOLD
         )
+        self.f_high: float = _f_high_from_metadata(
+            meta, META_F_HIGH, DEFAULT_F_HIGH
+        )
         self.model_name: str = path.name
         self.model_path: Path = path
         self.model_sha256: str = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -128,6 +147,7 @@ class CardioInferenceEngine:
             "sha256": self.model_sha256,
             "tau_arrhythmia": self.tau_arrhythmia,
             "tau_noise": self.tau_noise,
+            "f_high": self.f_high,
             "attention": self.has_attention,
             "checkpoint_sha256": self.metadata.get("checkpoint_sha256"),
             "split": self.metadata.get("split"),

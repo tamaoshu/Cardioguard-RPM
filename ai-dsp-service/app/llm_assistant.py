@@ -39,7 +39,7 @@ SYSTEM_PROMPT = """Ти клінічний асистент системи ди�
    доступна лише телеметрія / стенд випробувань класифікатора.
 3. У O (Objective) перелічи метрики з правильними назвами:
    ЧСС (BPM), SDNN (мс), RMSSD (мс), SQI (0–1). Не перекладай SDNN як «інтервал між імпульсами».
-4. «Вікна класу аритмія (ШІ)» — це кількість 10-секундних вікон класифікатора, НЕ клінічні напади.
+4. «Вікна класу аритмія (ШІ)» — це кількість 10-секундних вікон класифікатора, НЕ клінічні напади. Не плутай вікна аритмії, кількість подій тривог (`persisted_alert_count`) та сумарну кількість спрацювань (`persisted_alert_trigger_count`).
 5. У A (Assessment) НЕ став клінічний діагноз. Формулюй: «за даними ШІ-класифікатора… потребує верифікації лікарем».
 6. У P (Plan) рекомендуй лише дії стенду: перегляд Ground Truth vs AI, підтвердження/відхилення тривог,
    перевірка шуму/SQI, коригування порогу τ, повторний запис. Не призначай лікування.
@@ -93,6 +93,11 @@ def normalize_session_facts(metrics: dict[str, Any]) -> dict[str, Any]:
     duration_min = _as_float(metrics.get("session_duration_min", 0.0))
     observed = metrics.get("observed_span_min")
     observed_min = _as_float(observed, duration_min) if observed is not None else duration_min
+    persisted_events = _as_int(metrics.get("persisted_alert_count", 0))
+    raw_triggers = metrics.get("persisted_alert_trigger_count")
+    persisted_triggers = (
+        _as_int(raw_triggers) if raw_triggers is not None else persisted_events
+    )
     return {
         "session_duration_min": round(duration_min, 1),
         "observed_span_min": round(observed_min, 2),
@@ -105,7 +110,8 @@ def normalize_session_facts(metrics: dict[str, Any]) -> dict[str, Any]:
         "sqi_mean": round(_as_float(metrics.get("sqi_mean")), 2),
         "arrhythmia_window_count": _as_int(metrics.get("arrhythmia_episode_count", 0)),
         "noise_window_count": _as_int(metrics.get("noise_episode_count", 0)),
-        "persisted_alert_count": _as_int(metrics.get("persisted_alert_count", 0)),
+        "persisted_alert_count": persisted_events,
+        "persisted_alert_trigger_count": persisted_triggers,
         "dominant_class_raw": str(metrics.get("dominant_class", "UNKNOWN")),
         "dominant_class_ua": map_class_ua(metrics.get("dominant_class", "UNKNOWN")),
         "metrics_source": str(metrics.get("metrics_source", "unknown")),
@@ -126,7 +132,8 @@ def facts_prompt_block(facts: dict[str, Any]) -> str:
         f"- Вікна класу аритмія (ШІ): {facts['arrhythmia_window_count']} "
         f"(це кількість класифікованих вікон, не клінічні напади)\n"
         f"- Вікна класу шум / UNRELIABLE (ШІ): {facts['noise_window_count']}\n"
-        f"- Збережені клінічні тривоги в БД: {facts['persisted_alert_count']}\n"
+        f"- Події клінічних тривог у БД: {facts['persisted_alert_count']} "
+        f"(сумарно спрацювань: {facts['persisted_alert_trigger_count']})\n"
         f"- Домінуючий клас моделі: {facts['dominant_class_ua']} "
         f"[{facts['dominant_class_raw']}]\n"
         f"- Джерело агрегації: {facts['metrics_source']}\n"
@@ -144,6 +151,8 @@ def build_fallback_soap(metrics: dict[str, Any]) -> str:
     sqi = _fmt(facts["sqi_mean"], 2)
     arr_n = int(facts["arrhythmia_window_count"])
     noise_n = int(facts["noise_window_count"])
+    alert_events_n = int(facts["persisted_alert_count"])
+    alert_triggers_n = int(facts["persisted_alert_trigger_count"])
     windows = int(facts["window_count"])
     dominant = str(facts["dominant_class_ua"])
 
@@ -160,6 +169,7 @@ def build_fallback_soap(metrics: dict[str, Any]) -> str:
         f"- SQI: {sqi}\n"
         f"- Вікна класу аритмія (ШІ): {arr_n}\n"
         f"- Вікна класу шум/UNRELIABLE (ШІ): {noise_n}\n"
+        f"- Події клінічних тривог у БД: {alert_events_n} (сумарно спрацювань: {alert_triggers_n})\n"
         f"- Домінуючий клас моделі: {dominant}"
     )
 

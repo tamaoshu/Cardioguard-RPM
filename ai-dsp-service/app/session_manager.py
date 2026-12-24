@@ -98,6 +98,7 @@ class SessionManager:
             buffer=ECGRingBuffer(
                 sqi_mode=self.sqi_mode,
                 ksqi_threshold=self.ksqi_threshold,
+                model_f_high=self.engine.f_high,
             ),
             engine=self.engine,
             kafka=self.kafka,

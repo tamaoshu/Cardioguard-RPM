@@ -235,6 +235,7 @@ class ECGRingBuffer:
         *,
         sqi_mode: SqiMode = SQI_MODE_POST_FILTER,
         ksqi_threshold: float = KSQI_THRESHOLD_OOF,
+        model_f_high: float = F_HIGH,
     ) -> None:
         if capacity < WINDOW_SAMPLES:
             raise ValueError(f"capacity must be >= {WINDOW_SAMPLES}, got {capacity}")
@@ -246,8 +247,18 @@ class ECGRingBuffer:
         self._lock: asyncio.Lock = asyncio.Lock()
         self._sqi_mode: SqiMode = sqi_mode
         self._ksqi_threshold: float = float(ksqi_threshold)
+        self._model_f_high: float = float(model_f_high)
+        # Опорна смуга 0.5–8 Гц ЗАВЖДИ для SQI, ЧСС, SDNN і RMSSD.
         self._sos: np.ndarray = design_bandpass_sos(
             fs=FS, order=ORDER, f_low=F_LOW, f_high=F_HIGH
+        )
+        # Окремий фільтр для входу моделі, якщо ONNX має ширшу смугу (напр. 0.5–40 Гц).
+        self._sos_model: np.ndarray | None = (
+            design_bandpass_sos(
+                fs=FS, order=ORDER, f_low=F_LOW, f_high=self._model_f_high
+            )
+            if abs(self._model_f_high - F_HIGH) > 1e-6
+            else None
         )
         self._sos_display: np.ndarray = design_bandpass_sos(
             fs=FS, order=DISPLAY_ORDER, f_low=F_LOW, f_high=F_HIGH_DISPLAY
@@ -351,7 +362,13 @@ class ECGRingBuffer:
         )
         normalized = zscore_normalize(window).astype(np.float32)
         metrics = compute_cardio_metrics(normalized)
-        tensor = normalized.reshape(1, 1, WINDOW_SAMPLES)
+        if self._sos_model is not None:
+            model_filtered = bandpass_filter(raw, fs=FS, sos=self._sos_model)
+            model_window = model_filtered[TRANSIENT_SAMPLES:]
+            model_normalized = zscore_normalize(model_window).astype(np.float32)
+            tensor = model_normalized.reshape(1, 1, WINDOW_SAMPLES)
+        else:
+            tensor = normalized.reshape(1, 1, WINDOW_SAMPLES)
         return WindowResult(
             tensor=tensor,
             filtered_window=window,

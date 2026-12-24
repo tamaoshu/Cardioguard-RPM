@@ -316,6 +316,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             metadata={
                 "tau_arrhythmia": f"{tau:g}",
                 "tau_noise": f"{noise_thr:g}",
+                "f_high": f"{args.f_high:g}",
                 "checkpoint_sha256": ckpt_sha,
                 "split": SPLIT_NAME,
             },
@@ -401,6 +402,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--warmup", type=int, default=WARMUP_RUNS)
     parser.add_argument("--runs", type=int, default=BENCH_RUNS)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--f-high",
+        type=float,
+        default=8.0,
+        help="Upper bandpass cutoff (Hz) stored in ONNX metadata_props (default: 8.0).",
+    )
     parser.add_argument(
         "--export-onnx",
         action="store_true",
