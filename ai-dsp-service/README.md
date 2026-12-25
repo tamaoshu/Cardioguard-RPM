@@ -1,5 +1,7 @@
 ﻿# ai-dsp-service
 
+[English](README.en.md) | **Українська**
+
 Мікросервіс потокової обробки ЕКГ/ППГ: синтез або відтворення MIT-BIH,
 смуговий фільтр Баттерворта, SQI, HRV, класифікація CNN–BiLSTM (ONNX Runtime),
 публікація в Kafka, запис у InfluxDB та генерація SOAP-висновків (`/llm/soap`) через Ollama (з детермінованим шаблоном як fallback).

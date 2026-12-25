@@ -1,5 +1,7 @@
 ﻿# frontend-client
 
+[English](README.en.md) | **Українська**
+
 SPA CardioGuard-RPM (React 19, TypeScript, Vite, Tailwind).
 
 Мінімалістичний монохромний кабінет лікаря з live-телеметрією через JWT REST

@@ -1,5 +1,7 @@
 ﻿# core-service
 
+[English](README.en.md) | **Українська**
+
 Мікросервіс бізнес-логіки CardioGuard-RPM (Java 21 / Spring Boot 4.1.x):
 
 - JWT-автентифікація та RBAC (`ROLE_DOCTOR`, `ROLE_ADMIN`);
